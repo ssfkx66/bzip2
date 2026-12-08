@@ -1,0 +1,8 @@
+Autotools build for bzip2 1.0.8
+Based on the supplied Autotools patch by Stanislav Brabec.
+Run sh autogen.sh (repeatable), then configure, make, make check, make install.
+Both shared and static libraries are enabled by default. Use DESTDIR for staging.
+Compiler and linker flags are selected by the caller.
+Linux Libtool SONAME is libbz2.so.1; libbz2.so.1.0 is an installation alias
+for binaries linked against the original upstream SONAME. All original ELF
+exports are retained deliberately, including private symbols. No codec changes.
