@@ -10,6 +10,9 @@
 
    bzip2/libbzip2 version 1.0.8 of 13 July 2019
    Copyright (C) 1996-2019 Julian Seward <jseward@acm.org>
+   Modifications Copyright (C) 2023-2026, Advanced Micro Devices. All rights reserved.
+   AOCL-derived optimization adapted for standalone bzip2; see AOCL-LICENSE.txt
+   and AOCL-NOTICE.txt.
 
    Please read the WARNING, DISCLAIMER and PATENTS sections in the 
    README file.
@@ -29,6 +32,9 @@
 */
 
 #include "bzlib_private.h"
+#ifdef BZ_OPT_BULK_COPY
+#include <string.h>
+#endif
 
 
 /*---------------------------------------------------*/
@@ -330,8 +336,31 @@ Bool copy_input_until_stop ( EState* s )
 
 
 /*---------------------------------------------------*/
+#ifdef BZ_OPT_BULK_COPY
 static
-Bool copy_output_until_stop ( EState* s )
+Bool copy_output_aocl ( EState* s )
+{
+   /* Adapted from AOCL_copy_output_until_stop (AOCL 6.0.0). */
+   bz_stream* strm = s->strm;
+   UInt32 count, old_lo;
+   if (strm->avail_out == 0 || s->state_out_pos >= s->numZ)
+      return False;
+   count = (UInt32)(s->numZ - s->state_out_pos);
+   if (count > strm->avail_out) count = strm->avail_out;
+   memcpy(strm->next_out, s->zbits + s->state_out_pos, count);
+   old_lo = strm->total_out_lo32;
+   strm->total_out_lo32 += count;
+   if (strm->total_out_lo32 < old_lo) strm->total_out_hi32++;
+   strm->next_out += count;
+   strm->avail_out -= count;
+   s->state_out_pos += count;
+   return True;
+}
+#endif
+
+#if !defined(BZ_OPT_BULK_COPY) || defined(BZ_OPT_BULK_COPY_FALLBACK)
+static
+Bool copy_output_bzip2 ( EState* s )
 {
    Bool progress_out = False;
 
@@ -353,6 +382,23 @@ Bool copy_output_until_stop ( EState* s )
    }
 
    return progress_out;
+}
+#endif
+
+static
+Bool copy_output_until_stop ( EState* s )
+{
+#if defined(BZ_OPT_BULK_COPY_FALLBACK)
+   /* Both implementations are available. Avoid bulk-copy setup for
+      small transfers; use the original byte loop as the fallback. */
+   if (s->strm->avail_out < 16 || s->numZ - s->state_out_pos < 16)
+      return copy_output_bzip2(s);
+   return copy_output_aocl(s);
+#elif defined(BZ_OPT_BULK_COPY)
+   return copy_output_aocl(s);
+#else
+   return copy_output_bzip2(s);
+#endif
 }
 
 
