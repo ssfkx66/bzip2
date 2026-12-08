@@ -263,6 +263,10 @@ typedef
       UInt32   len_pack[BZ_MAX_ALPHA_SIZE][4];
 
 #ifdef BZ_OPT_LIBSAIS
+      Int32 lmsBuckets[4 * 256];
+      Int32 lmsSeen, lmsRunStart, lmsFirstEnd, lmsCount;
+      Int32 lmsFirstType, lmsPrevType;
+      UChar lmsFirst, lmsCurrent;
       Int32 sortError; /* Sticky failure: only CompressEnd is valid after it. */
 #endif
    }

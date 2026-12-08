@@ -128,6 +128,12 @@ void prepare_new_block ( EState* s )
    Int32 i;
 #ifdef BZ_OPT_LIBSAIS
    s->block = (UChar*)s->arr2 + 2;
+   memset(s->lmsBuckets, 0, sizeof(s->lmsBuckets));
+   s->lmsSeen = s->lmsRunStart = s->lmsFirstEnd = 0;
+   s->lmsCount = 1;
+   s->lmsFirstType = s->lmsPrevType = 0;
+   s->lmsFirst = s->lmsCurrent = 0;
+   s->ptr[1] = (UInt32)-1;
 #endif
    s->nblock = 0;
    s->numZ = 0;
@@ -235,6 +241,39 @@ int BZ_API(BZ2_bzCompressInit)
 }
 
 
+/* Collect cyclic LMS metadata as RLE bytes are emitted. Adapted from
+   AOCL's fused RLE/LMS idea; defer the first and last runs until the
+   cyclic boundary is known. No second scan of the normal input block. */
+#ifdef BZ_OPT_LIBSAIS
+static inline void gather_rle_run(EState *s, UChar ch, Int32 len)
+{
+   Int32 end = s->lmsSeen;
+   if (end == 0) {
+      s->lmsFirst = s->lmsCurrent = ch;
+   } else if (ch != s->lmsCurrent) {
+      Int32 type = s->lmsCurrent > ch;
+      if (s->lmsRunStart == 0) {
+         s->lmsFirstEnd = end;
+         s->lmsFirstType = type;
+      } else {
+         Int32 c = s->lmsCurrent;
+         s->lmsBuckets[BUCKETS_INDEX4(c, s->lmsPrevType | (type << 1))]++;
+         s->lmsBuckets[BUCKETS_INDEX4(c, type | (type << 1))] +=
+            end - s->lmsRunStart - 1;
+         if (s->lmsPrevType && !type)
+            s->ptr[++s->lmsCount] = s->lmsRunStart;
+      }
+      s->lmsPrevType = type;
+      s->lmsRunStart = end;
+      s->lmsCurrent = ch;
+   }
+   s->lmsSeen = end + len;
+}
+#define GATHER_RLE(s,c,n) gather_rle_run(s,c,n)
+#else
+#define GATHER_RLE(s,c,n) ((void)0)
+#endif
+
 /*---------------------------------------------------*/
 static
 void add_pair_to_block ( EState* s )
@@ -245,6 +284,12 @@ void add_pair_to_block ( EState* s )
       BZ_UPDATE_CRC( s->blockCRC, ch );
    }
    s->inUse[s->state_in_ch] = True;
+   if (s->state_in_len < 4) {
+      GATHER_RLE(s, ch, s->state_in_len);
+   } else {
+      GATHER_RLE(s, ch, 4);
+      GATHER_RLE(s, (UChar)(s->state_in_len-4), 1);
+   }
    switch (s->state_in_len) {
       case 1:
          s->block[s->nblock] = (UChar)ch; s->nblock++;
@@ -292,6 +337,7 @@ void flush_RL ( EState* s )
       zs->inUse[zs->state_in_ch] = True;          \
       zs->block[zs->nblock] = (UChar)ch;          \
       zs->nblock++;                               \
+      GATHER_RLE(zs, ch, 1);                      \
       zs->state_in_ch = zchh;                     \
    }                                              \
    else                                           \

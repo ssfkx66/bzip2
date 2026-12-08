@@ -647,6 +647,37 @@ static Int32 sais_sort_block(EState *s, Bool indices)
    return bz2_sais_circular(s->strm, t, sa, n, indices);
 }
 
+/* Finalize the deferred cyclic boundary of the streamed LMS list. */
+static Int32 sais_sort_gathered(EState *s)
+{
+   Int32 n = s->nblock, i, type, c, firstType = s->lmsFirstType;
+   Int32 *sa = (Int32 *)s->ptr;
+   UChar *t = s->block;
+   /* Private callers may construct EState blocks without streaming input. */
+   if (s->lmsSeen != n) return sais_sort_block(s, False);
+   if (n <= 0) return -1;
+   if (s->lmsFirstEnd == 0) {
+      for (i = 0; i < n; i++) sa[i] = t[0];
+      return 0;
+   }
+   c = s->lmsCurrent;
+   type = c == s->lmsFirst ? firstType : c > s->lmsFirst;
+   s->lmsBuckets[BUCKETS_INDEX4(c, s->lmsPrevType | (type << 1))]++;
+   s->lmsBuckets[BUCKETS_INDEX4(c, type | (type << 1))] +=
+      n - s->lmsRunStart - 1;
+   if (s->lmsPrevType && !type) sa[++s->lmsCount] = s->lmsRunStart;
+   c = s->lmsFirst;
+   s->lmsBuckets[BUCKETS_INDEX4(c, type | (firstType << 1))]++;
+   s->lmsBuckets[BUCKETS_INDEX4(c, firstType | (firstType << 1))] +=
+      s->lmsFirstEnd - 1;
+   sa[1] = type && !firstType ? 0 : -1;
+   sa[0] = s->lmsCount;
+   memcpy(sa + s->lmsCount + 1, s->lmsBuckets, sizeof(s->lmsBuckets));
+   t[-1] = t[n-1];
+   t[-2] = t[n-2];
+   return bz2_sais_circular(s->strm, t, sa, n, False);
+}
+
 #if !defined(BZ_OPT_LIBSAIS_FALLBACK)
 /* Historical private export: provide sorted rotation indices, not BWT bytes,
    using the same SA-IS core. Public bzlib.h does not expose EState. */
@@ -799,7 +830,7 @@ void BZ2_compressBlock ( EState* s, Bool is_last_block )
                    s->blockNo, s->blockCRC, s->combinedCRC, s->nblock );
 
 #ifdef BZ_OPT_LIBSAIS
-      s->origPtr = sais_sort_block(s, False);
+      s->origPtr = sais_sort_gathered(s);
       if (s->origPtr < 0 || s->origPtr >= s->nblock) {
 #ifdef BZ_OPT_LIBSAIS_FALLBACK
          /* The byte input is const in libsais; its SA workspace is disposable.
