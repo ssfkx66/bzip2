@@ -10,6 +10,9 @@
 
    bzip2/libbzip2 version 1.0.8 of 13 July 2019
    Copyright (C) 1996-2019 Julian Seward <jseward@acm.org>
+   Modifications Copyright (C) 2023-2026, Advanced Micro Devices. All rights reserved.
+   AOCL-derived optimization adapted for standalone bzip2; see AOCL-LICENSE.txt
+   and AOCL-NOTICE.txt.
 
    Please read the WARNING, DISCLAIMER and PATENTS sections in the 
    README file.
@@ -20,6 +23,10 @@
 
 
 #include "bzlib_private.h"
+#ifdef BZ_OPT_FAST_BLOCKSORT
+#include <stdint.h>
+#include <string.h>
+#endif
 
 /*---------------------------------------------*/
 /*--- Fallback O(N log(N)^2) sorting        ---*/
@@ -356,6 +363,23 @@ Bool mainGtU ( UInt32  i1,
    UInt16 s1, s2;
 
    AssertD ( i1 != i2, "mainGtU" );
+#ifdef BZ_OPT_FAST_BLOCKSORT
+   /* AOCL_mainGtU compares the first 12 bytes in two batches.
+      memcpy avoids alignment and effective-type violations. The original
+      mainSort overshoot supplies the same bytes as the scalar comparator. */
+   {
+      uint64_t a, b;
+      uint32_t c, d;
+      memcpy(&a, block + i1, sizeof(a));
+      memcpy(&b, block + i2, sizeof(b));
+      if (a != b) return __builtin_bswap64(a) > __builtin_bswap64(b);
+      i1 += 8; i2 += 8;
+      memcpy(&c, block + i1, sizeof(c));
+      memcpy(&d, block + i2, sizeof(d));
+      if (c != d) return __builtin_bswap32(c) > __builtin_bswap32(d);
+      i1 += 4; i2 += 4;
+   }
+#else
    /* 1 */
    c1 = block[i1]; c2 = block[i2];
    if (c1 != c2) return (c1 > c2);
@@ -404,6 +428,7 @@ Bool mainGtU ( UInt32  i1,
    c1 = block[i1]; c2 = block[i2];
    if (c1 != c2) return (c1 > c2);
    i1++; i2++;
+#endif
 
    k = nblock + 8;
 

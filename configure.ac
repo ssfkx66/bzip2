@@ -36,6 +36,35 @@ AS_CASE([$bz_bulk_copy],
 AS_IF([test "x$bz_bulk_copy" = xboth],
   [AC_DEFINE([BZ_OPT_BULK_COPY_FALLBACK], [1], [Include original output-copy fallback])])
 AC_MSG_NOTICE([bulk-copy implementation: $bz_bulk_copy])
+AC_ARG_WITH([bwt],
+  [AS_HELP_STRING([--with-bwt=bzip2|aocl],
+    [select BWT block sorter @<:@default=aocl@:>@])],
+  [bz_bwt=$withval], [bz_bwt=])
+AC_ARG_ENABLE([fast-blocksort],
+  [AS_HELP_STRING([--disable-fast-blocksort], [legacy alias for --with-bwt=bzip2])],
+  [AS_CASE([$enableval], [yes], [bz_bwt_legacy=aocl],
+    [no], [bz_bwt_legacy=bzip2],
+    [AC_MSG_ERROR([--enable-fast-blocksort accepts only yes or no])])],
+  [bz_bwt_legacy=])
+AS_IF([test "x$bz_bwt" != x && test "x$bz_bwt_legacy" != x &&
+       test "x$bz_bwt" != "x$bz_bwt_legacy"],
+  [AC_MSG_ERROR([conflicting BWT options])])
+AS_IF([test "x$bz_bwt" = x], [bz_bwt=${bz_bwt_legacy:-aocl}])
+AS_CASE([$bz_bwt], [bzip2|aocl], [],
+  [AC_MSG_ERROR([--with-bwt requires bzip2 or aocl])])
+AS_IF([test "x$enable_aocl" = xno], [bz_bwt=bzip2])
+AS_IF([test "x$bz_bwt" = xaocl],
+  [AC_CACHE_CHECK([for little-endian integer byte swaps], [bz_cv_bswap],
+    [AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <stdint.h>
+#if !defined(__BYTE_ORDER__) || !defined(__ORDER_LITTLE_ENDIAN__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+#error unsupported byte order
+#endif]], [[uint64_t x = 1; uint32_t y = 1;
+return __builtin_bswap64(x) == __builtin_bswap32(y);]])],
+      [bz_cv_bswap=yes], [bz_cv_bswap=no])])
+   AS_IF([test "x$bz_cv_bswap" = xyes],
+     [AC_DEFINE([BZ_OPT_FAST_BLOCKSORT], [1], [Enable fast-blocksort optimization])],
+     [AC_MSG_ERROR([AOCL blocksort requires little-endian byte swaps; use --with-bwt=bzip2])])])
+AC_MSG_NOTICE([BWT implementation: $bz_bwt])
 AM_CONDITIONAL([LINUX], [case "$host_os" in linux*) true;; *) false;; esac])
 AC_CONFIG_FILES([Makefile bzip2.pc])
 AC_OUTPUT
