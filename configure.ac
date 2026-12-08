@@ -71,6 +71,18 @@ AS_IF([test "x$bz_bwt" = xboth],
 AM_CONDITIONAL([LIBSAIS_BWT], [test "x$bz_bwt" = xlibsais || test "x$bz_bwt" = xboth])
 AM_CONDITIONAL([TRADITIONAL_BWT], [test "x$bz_bwt" != xlibsais])
 AC_MSG_NOTICE([BWT implementation: $bz_bwt])
+AC_ARG_WITH([huffman-iterations],
+  [AS_HELP_STRING([--with-huffman-iterations=1|2|3|4],
+    [Huffman refinement iterations for libsais blocks @<:@default=4@:>@])],
+  [bz_huff_iters=$withval], [bz_huff_iters=4])
+AS_CASE([$bz_huff_iters], [1|2|3|4], [],
+  [AC_MSG_ERROR([--with-huffman-iterations requires 1, 2, 3 or 4])])
+AS_IF([test "x$bz_bwt" = xlibsais || test "x$bz_bwt" = xboth],
+  [AC_DEFINE_UNQUOTED([BZ_SAIS_HUFFMAN_ITERATIONS], [$bz_huff_iters],
+    [Huffman refinement iterations for libsais blocks])],
+  [AS_IF([test "x$bz_huff_iters" != x4],
+    [AC_MSG_ERROR([non-default Huffman iterations require libsais or both])])])
+AC_MSG_NOTICE([Huffman iterations for libsais: $bz_huff_iters; traditional: 4])
 AM_CONDITIONAL([LINUX], [case "$host_os" in linux*) true;; *) false;; esac])
 AC_CONFIG_FILES([Makefile bzip2.pc])
 AC_OUTPUT

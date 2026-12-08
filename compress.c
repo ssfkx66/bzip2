@@ -245,7 +245,7 @@ void generateMTFValues ( EState* s )
 #define BZ_GREATER_ICOST 15
 
 static
-void sendMTFValues ( EState* s )
+void sendMTFValues ( EState* s, Int32 iter_limit )
 {
    Int32 v, t, i, j, gs, ge, totc, bt, bc, iter;
    Int32 nSelectors, alphaSize, minLen, maxLen, selCtr;
@@ -328,7 +328,7 @@ void sendMTFValues ( EState* s )
    /*--- 
       Iterate up to BZ_N_ITERS times to improve the tables.
    ---*/
-   for (iter = 0; iter < BZ_N_ITERS; iter++) {
+   for (iter = 0; iter < iter_limit; iter++) {
 
       for (t = 0; t < nGroups; t++) fave[t] = 0;
 
@@ -893,7 +893,11 @@ void BZ2_compressBlock ( EState* s, Bool is_last_block )
 #ifndef BZ_OPT_LIBSAIS
       generateMTFValues ( s );
 #endif
-      sendMTFValues ( s );
+#if defined(BZ_OPT_LIBSAIS) && defined(BZ_SAIS_HUFFMAN_ITERATIONS)
+      sendMTFValues ( s, used_sais ? BZ_SAIS_HUFFMAN_ITERATIONS : BZ_N_ITERS );
+#else
+      sendMTFValues ( s, BZ_N_ITERS );
+#endif
    }
 
 
