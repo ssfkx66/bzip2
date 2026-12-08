@@ -10,6 +10,9 @@
 
    bzip2/libbzip2 version 1.0.8 of 13 July 2019
    Copyright (C) 1996-2019 Julian Seward <jseward@acm.org>
+   Modifications Copyright (C) 2023-2026, Advanced Micro Devices. All rights reserved.
+   AOCL-derived optimization adapted for standalone bzip2; see AOCL-LICENSE.txt
+   and AOCL-NOTICE.txt.
 
    Please read the WARNING, DISCLAIMER and PATENTS sections in the 
    README file.
@@ -394,6 +397,13 @@ typedef
 
       /* for undoing the Burrows-Wheeler transform (FAST) */
       UInt32   *tt;
+#ifdef BZ_OPT_FAST_IBWT
+      /* Two-step LF links; allocated lazily for large FAST blocks. */
+      UInt32   *ibwtTemp;
+      Bool     fastIBWT;
+      UInt32   ibwtShift;
+      UInt16   ibwtChar[2048];
+#endif
 
       /* for undoing the Burrows-Wheeler transform (SMALL) */
       UInt16   *ll16;

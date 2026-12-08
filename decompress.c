@@ -10,6 +10,9 @@
 
    bzip2/libbzip2 version 1.0.8 of 13 July 2019
    Copyright (C) 1996-2019 Julian Seward <jseward@acm.org>
+   Modifications Copyright (C) 2023-2026, Advanced Micro Devices. All rights reserved.
+   AOCL-derived optimization adapted for standalone bzip2; see AOCL-LICENSE.txt
+   and AOCL-NOTICE.txt.
 
    Please read the WARNING, DISCLAIMER and PATENTS sections in the 
    README file.
@@ -297,6 +300,52 @@ static inline void returnUnreadHuffBytes(DState *s, UInt32 entryAvail)
    BZ_HUFF_VALIDATE(lval);                        \
    }                                              \
 }
+
+
+#ifdef BZ_OPT_FAST_IBWT
+/* Adapted from AOCL's two-step inverse BWT. Keep the original cumulative
+   frequencies and build a bounded character lookup once per block. */
+static Bool buildFastIBWT(DState *s, Int32 nblock)
+{
+   bz_stream *strm = s->strm;
+   Int32 i, uc;
+   UInt32 shift = 0, chunk, lo, hi;
+   if (s->ibwtTemp == NULL) {
+      s->ibwtTemp = BZALLOC(s->blockSize100k * 100000 * sizeof(UInt32));
+      /* The optional workspace must not make a valid stream fail. */
+      if (s->ibwtTemp == NULL) return False;
+   }
+   for (i = 0; i <= 256; i++) s->cftabCopy[i] = s->cftab[i];
+   for (i = 0; i < nblock; i++) {
+      uc = (UChar)s->tt[i];
+      s->ibwtTemp[s->cftabCopy[uc]++] = (UInt32)i << 8;
+   }
+   for (i = 0; i <= 256; i++) s->cftabCopy[i] = s->cftab[i];
+   for (i = 0; i < nblock; i++) {
+      uc = (UChar)s->tt[i];
+      s->tt[s->cftabCopy[uc]++] |= s->ibwtTemp[i];
+   }
+   /* Power-of-two chunks avoid a division for every other output byte.
+      A mixed chunk uses the full cumulative frequency table instead. */
+   while ((((UInt32)nblock + ((1U << shift) - 1U)) >> shift) > 2048U)
+      shift++;
+   s->ibwtShift = shift;
+   chunk = 1U << shift;
+   uc = 0;
+   for (i = 0; i < 2048; i++) {
+      lo = (UInt32)i << shift;
+      if (lo >= (UInt32)nblock) {
+         s->ibwtChar[i] = 256;
+         continue;
+      }
+      hi = lo + chunk - 1U;
+      if (hi >= (UInt32)nblock) hi = (UInt32)nblock - 1U;
+      while (lo >= (UInt32)s->cftab[uc + 1]) uc++;
+      s->ibwtChar[i] = hi < (UInt32)s->cftab[uc + 1] ? (UInt16)uc : 256;
+   }
+   return True;
+}
+#endif
 
 
 /*---------------------------------------------------*/
@@ -739,6 +788,9 @@ Int32 BZ2_decompress ( DState* s )
             RETURN(BZ_DATA_ERROR);
          }
       }
+#ifdef BZ_OPT_FAST_IBWT
+      if (s->cftab[256] != nblock) RETURN(BZ_DATA_ERROR);
+#endif
       /* Check: cftab entries non-descending. */
       for (i = 1; i <= 256; i++) {
          if (s->cftab[i-1] > s->cftab[i]) {
@@ -749,6 +801,9 @@ Int32 BZ2_decompress ( DState* s )
       s->state_out_len = 0;
       s->state_out_ch  = 0;
       BZ_INITIALISE_CRC ( s->calculatedBlockCRC );
+#ifdef BZ_OPT_FAST_IBWT
+      s->fastIBWT = False;
+#endif
       s->state = BZ_X_OUTPUT;
       if (s->verbosity >= 2) VPrintf0 ( "rt+rld" );
 
@@ -787,6 +842,18 @@ Int32 BZ2_decompress ( DState* s )
 
       } else {
 
+#ifdef BZ_OPT_FAST_IBWT
+         if (!s->blockRandomised && nblock >= 299981 &&
+             buildFastIBWT(s, nblock)) {
+            s->fastIBWT = True;
+            /* The first byte is F[origPtr]. Subsequent bytes alternate
+               L[T^-2(origPtr)], F[T^-2(origPtr)], and so on. */
+            s->k0 = BZ2_indexIntoF(s->origPtr, s->cftab);
+            s->tPos = s->tt[s->origPtr] >> 8;
+            s->nblock_used = 1;
+         } else
+#endif
+         {
          /*-- compute the T^(-1) vector --*/
          for (i = 0; i < nblock; i++) {
             uc = (UChar)(s->tt[i] & 0xff);
@@ -802,6 +869,7 @@ Int32 BZ2_decompress ( DState* s )
             BZ_RAND_UPD_MASK; s->k0 ^= BZ_RAND_MASK; 
          } else {
             BZ_GET_FAST(s->k0); s->nblock_used++;
+         }
          }
 
       }

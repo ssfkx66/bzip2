@@ -93,6 +93,16 @@ AS_IF([test "x$enable_aocl" = xno], [enable_huffman_decoder=no])
 AS_IF([test "x$enable_huffman_decoder" = xyes],
   [AC_DEFINE([BZ_OPT_FAST_HUFFMAN], [1], [Enable direct Huffman lookup])])
 AC_MSG_NOTICE([fast Huffman decoder: $enable_huffman_decoder])
+AC_ARG_ENABLE([fast-ibwt],
+  [AS_HELP_STRING([--disable-fast-ibwt],
+    [disable two-step inverse BWT for large FAST blocks @<:@default=enabled@:>@])],
+  [], [enable_fast_ibwt=yes])
+AS_CASE([$enable_fast_ibwt], [yes|no], [],
+  [AC_MSG_ERROR([--enable-fast-ibwt accepts only yes or no])])
+AS_IF([test "x$enable_aocl" = xno], [enable_fast_ibwt=no])
+AS_IF([test "x$enable_fast_ibwt" = xyes],
+  [AC_DEFINE([BZ_OPT_FAST_IBWT], [1], [Enable two-step inverse BWT])])
+AC_MSG_NOTICE([fast inverse BWT: $enable_fast_ibwt])
 AM_CONDITIONAL([LINUX], [case "$host_os" in linux*) true;; *) false;; esac])
 AC_CONFIG_FILES([Makefile bzip2.pc])
 AC_OUTPUT
