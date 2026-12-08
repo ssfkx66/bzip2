@@ -20,6 +20,9 @@
 
 
 #include "bzlib_private.h"
+#ifdef BZ_OPT_FAST_HUFFMAN
+#include <string.h>
+#endif
 
 
 /*---------------------------------------------------*/
@@ -74,7 +77,7 @@ void makeMaps_d ( DState* s )
 /* The direct-table idea follows AOCL-Compression 6.0.0,
    Copyright (C) 2023-2026 Advanced Micro Devices. See AOCL-LICENSE.txt
    and AOCL-NOTICE.txt. This standalone implementation retains the
-   original bit-reader and canonical long-code decoder. */
+   canonical long-code decoder and resumable bit-reader. */
 #define BZ_HUFF_DIRECT_BITS 10
 #define BZ_HUFF_SYMBOL_MASK 511U
 /* AOCL-inspired second-level lookup, with per-prefix widths and a bounded
@@ -154,50 +157,101 @@ static Bool buildHuffDirect(DState *s, Int32 group, Int32 alphaSize)
    return True;
 }
 
-/* Look ahead without committing input. On a table miss, leave the original
-   coroutine's input position, bit buffer and counters entirely unchanged.
-   On a hit, commit only the bytes needed by this symbol, not the lookahead.
-   This preserves unused-input semantics at the end of a stream. */
+/* Read a big-endian word without alignment or aliasing assumptions.
+   Clang and GCC fold the portable fallback into an efficient load on x86. */
+static inline uint64_t loadHuffBE64(const UChar *p)
+{
+#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && \
+    (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) && \
+    (defined(__GNUC__) || defined(__clang__))
+   uint64_t word;
+   memcpy(&word, p, sizeof(word));
+   return __builtin_bswap64(word);
+#elif defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && \
+      (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+   uint64_t word;
+   memcpy(&word, p, sizeof(word));
+   return word;
+#else
+   return ((uint64_t)p[0] << 56) | ((uint64_t)p[1] << 48) |
+          ((uint64_t)p[2] << 40) | ((uint64_t)p[3] << 32) |
+          ((uint64_t)p[4] << 24) | ((uint64_t)p[5] << 16) |
+          ((uint64_t)p[6] << 8)  |  (uint64_t)p[7];
+#endif
+}
+
+/* Refill the 64-bit reservoir in batches. A miss is transactional: do
+   not commit newly read bytes, so the canonical coroutine can resume.
+   On a hit, keep the read-ahead for subsequent symbols. At a public
+   block/stream boundary return any whole unread bytes to the caller. */
 static inline Bool tryHuffDirect(DState *s, Int32 group, Int32 *symbol)
 {
    bz_stream *strm = s->strm;
-   UInt32 bits = s->bsBuff, entry, len, old;
+   uint64_t bits = s->bsBuff;
+   UInt32 entry, len, old, take = 0;
    Int32 live = s->bsLive;
-   UInt32 peek = 0, consume = 0;
-   while (live < BZ_HUFF_DIRECT_BITS) {
-      if (peek >= strm->avail_in) return False;
-      bits = (bits << 8) | (UChar)strm->next_in[peek++];
-      live += 8;
+   if (live < BZ_HUFF_FAST_MAX) {
+      take = (UInt32)(64 - live) / 8U;
+      if (take > strm->avail_in) take = strm->avail_in;
+      if (take) {
+         const UChar *p = (const UChar *)strm->next_in;
+         if (strm->avail_in >= 8U) {
+            uint64_t word = loadHuffBE64(p) >> ((8U - take) * 8U);
+            /* A shift by 64 is undefined. With take==8, live is zero. */
+            bits = take == 8U ? word : (bits << (take * 8U)) | word;
+         } else {
+            UInt32 i;
+            for (i = 0; i < take; i++) bits = (bits << 8) | p[i];
+         }
+         live += (Int32)(take * 8U);
+      }
    }
+   if (live < BZ_HUFF_DIRECT_BITS) return False;
    entry = s->huffDirect[group][(bits >> (live - BZ_HUFF_DIRECT_BITS)) &
                                   ((1U << BZ_HUFF_DIRECT_BITS) - 1)];
    if (entry & BZ_HUFF_SECONDARY_FLAG) {
       UInt32 width = BZ_HUFF_SECONDARY_WIDTH(entry);
       Int32 need = BZ_HUFF_DIRECT_BITS + (Int32)width;
-      while (live < need) {
-         if (peek >= strm->avail_in) return False;
-         bits = (bits << 8) | (UChar)strm->next_in[peek++];
-         live += 8;
-      }
+      if (live < need) return False;
       entry = s->huffSecondary[group][(entry & BZ_HUFF_SECONDARY_OFFSET) +
                   ((bits >> (live - need)) & ((1U << width) - 1))];
    }
    if (!entry) return False;
    len = entry >> 9;
-   while (s->bsLive < (Int32)len) {
-      s->bsBuff = (s->bsBuff << 8) | (UChar)strm->next_in[consume++];
-      s->bsLive += 8;
-   }
-   s->bsLive -= (Int32)len;
-   if (consume) {
-      strm->next_in += consume;
-      strm->avail_in -= consume;
+   s->bsBuff = bits;
+   s->bsLive = live - (Int32)len;
+   if (take) {
+      strm->next_in += take;
+      strm->avail_in -= take;
       old = strm->total_in_lo32;
-      strm->total_in_lo32 += consume;
+      strm->total_in_lo32 += take;
       if (strm->total_in_lo32 < old) strm->total_in_hi32++;
    }
    *symbol = (Int32)(entry & BZ_HUFF_SYMBOL_MASK);
    return True;
+}
+
+/* Only rewind bytes read in this invocation. At a valid block boundary
+   all complete unread bytes are from this call: any partial read from
+   an earlier call has been consumed by the resumed GET_BITS operation.
+   Do NOT rewind on input starvation: the incomplete GET_BITS operation
+   needs its saved bits and must allow the caller to supply another buffer. */
+static inline void returnUnreadHuffBytes(DState *s, UInt32 entryAvail)
+{
+   bz_stream *strm = s->strm;
+   UInt32 unread = (UInt32)s->bsLive / 8U;
+   UInt32 read = entryAvail - strm->avail_in;
+   UInt32 old;
+   if (unread > read) unread = read;
+   if (!unread) return;
+   /* Each successful symbol consumes at least one bit, hence live <= 63. */
+   s->bsBuff >>= unread * 8U;
+   s->bsLive -= (Int32)(unread * 8U);
+   strm->next_in -= unread;
+   strm->avail_in += unread;
+   old = strm->total_in_lo32;
+   strm->total_in_lo32 -= unread;
+   if (old < unread) strm->total_in_hi32--;
 }
 #define BZ_HUFF_TRY(lval) if (!tryHuffDirect(s, gSel, &(lval)))
 #define BZ_HUFF_INDEX_LIMIT alphaSize
@@ -252,6 +306,9 @@ Int32 BZ2_decompress ( DState* s )
    Int32      retVal;
    Int32      minLen, maxLen;
    bz_stream* strm = s->strm;
+#ifdef BZ_OPT_FAST_HUFFMAN
+   const UInt32 entryAvail = strm->avail_in;
+#endif
 
    /* stuff that needs to be saved/restored */
    Int32  i;
@@ -763,6 +820,11 @@ Int32 BZ2_decompress ( DState* s )
    AssertH ( False, 4002 );
 
    save_state_and_return:
+
+#ifdef BZ_OPT_FAST_HUFFMAN
+   if (retVal != BZ_OK || s->state == BZ_X_OUTPUT)
+      returnUnreadHuffBytes(s, entryAvail);
+#endif
 
    s->save_i           = i;
    s->save_j           = j;

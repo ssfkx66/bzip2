@@ -23,6 +23,9 @@
 #define _BZLIB_PRIVATE_H
 
 #include <stdlib.h>
+#ifdef BZ_OPT_FAST_HUFFMAN
+#include <stdint.h>
+#endif
 
 #ifndef BZ_NO_STDIO
 #include <stdio.h>
@@ -365,8 +368,13 @@ typedef
       Bool     blockRandomised;
       BZ_RAND_DECLS;
 
-      /* the buffer for bit stream reading */
+      /* The fast decoder may read ahead inside BZ2_decompress().
+         Whole unread bytes are returned before exposing a block boundary. */
+#ifdef BZ_OPT_FAST_HUFFMAN
+      uint64_t bsBuff;
+#else
       UInt32   bsBuff;
+#endif
       Int32    bsLive;
 
       /* misc administratium */
