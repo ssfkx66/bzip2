@@ -660,6 +660,10 @@ Int32 BZ2_decompress ( DState* s )
 
             es++;
 #ifdef BZ_OPT_FAST_HUFFMAN
+            /* Validate the entire run before updating frequencies or writing. */
+            if (nblock < 0 || nblock > nblockMAX ||
+                es <= 0 || es > nblockMAX - nblock)
+               RETURN(BZ_DATA_ERROR);
             uc = s->mtfa[0];
 #else
             uc = s->seqToUnseq[ s->mtfa[s->mtfbase[0]] ];
@@ -674,12 +678,42 @@ Int32 BZ2_decompress ( DState* s )
                   es--;
                }
             else
+#ifdef BZ_OPT_FAST_HUFFMAN
+            {
+               /* Full groups only; never write past the decoded run. */
+               while (es >= 16) {
+                  s->tt[nblock + 0] = (UInt32)uc;
+                  s->tt[nblock + 1] = (UInt32)uc;
+                  s->tt[nblock + 2] = (UInt32)uc;
+                  s->tt[nblock + 3] = (UInt32)uc;
+                  s->tt[nblock + 4] = (UInt32)uc;
+                  s->tt[nblock + 5] = (UInt32)uc;
+                  s->tt[nblock + 6] = (UInt32)uc;
+                  s->tt[nblock + 7] = (UInt32)uc;
+                  s->tt[nblock + 8] = (UInt32)uc;
+                  s->tt[nblock + 9] = (UInt32)uc;
+                  s->tt[nblock + 10] = (UInt32)uc;
+                  s->tt[nblock + 11] = (UInt32)uc;
+                  s->tt[nblock + 12] = (UInt32)uc;
+                  s->tt[nblock + 13] = (UInt32)uc;
+                  s->tt[nblock + 14] = (UInt32)uc;
+                  s->tt[nblock + 15] = (UInt32)uc;
+                  nblock += 16;
+                  es -= 16;
+               }
+               while (es > 0) {
+                  s->tt[nblock++] = (UInt32)uc;
+                  es--;
+               }
+            }
+#else
                while (es > 0) {
                   if (nblock >= nblockMAX) RETURN(BZ_DATA_ERROR);
                   s->tt[nblock] = (UInt32)uc;
                   nblock++;
                   es--;
                };
+#endif
 
             continue;
 
