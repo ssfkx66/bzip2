@@ -714,9 +714,16 @@ static Bool unRLE_nonrandom_FAST(DState *s)
       while (True) {
 
 #ifdef BZ_OPT_FAST_RLE
+#ifndef BZ_FAST_RLE_MIN_RUN
+#define BZ_FAST_RLE_MIN_RUN 16
+#endif
+#if BZ_FAST_RLE_MIN_RUN < 2
+#error "BZ_FAST_RLE_MIN_RUN must be at least 2"
+#endif
          /* Batch the output of a pending run, but retain the exact CRC
             recurrence and the original single-byte fast path. */
-         if (c_state_out_len > 1) {
+         if (c_state_out_len >= BZ_FAST_RLE_MIN_RUN &&
+             cs_avail_out >= BZ_FAST_RLE_MIN_RUN) {
             UInt32 count = (UInt32)c_state_out_len;
             UInt32 left;
             if (count > cs_avail_out) count = cs_avail_out;
@@ -738,18 +745,8 @@ static Bool unRLE_nonrandom_FAST(DState *s)
             cs_avail_out -= count;
             c_state_out_len -= (Int32)count;
             if (c_state_out_len != 0) goto return_notr;
-         } else if (c_state_out_len == 1) {
-            s_state_out_len_eq_one:
-            if (cs_avail_out == 0) {
-               c_state_out_len = 1;
-               goto return_notr;
-            }
-            *( (UChar*)(cs_next_out) ) = c_state_out_ch;
-            BZ_UPDATE_CRC(c_calculatedBlockCRC, c_state_out_ch);
-            cs_next_out++;
-            cs_avail_out--;
-         }
-#else
+         } else
+#endif
          /* try to finish existing run */
          if (c_state_out_len > 0) {
             while (True) {
@@ -772,7 +769,6 @@ static Bool unRLE_nonrandom_FAST(DState *s)
                cs_avail_out--;
             }
          }   
-#endif
          /* Only caused by corrupt data stream? */
          if (c_nblock_used > s_save_nblockPP)
             return True;
