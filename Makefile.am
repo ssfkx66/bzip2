@@ -43,6 +43,9 @@ pkgconfig_DATA = bzip2.pc
 
 
 install-exec-hook:
+if LINUX
+	$(MAKE) $(AM_MAKEFLAGS) install-legacy-soname
+endif
 	rm -f $(DESTDIR)$(bindir)/`echo "bunzip2" | sed 's,^.*/,,;$(transform);s/$$/$(EXEEXT)/'`
 	rm -f $(DESTDIR)$(bindir)/`echo "bzcat" | sed 's,^.*/,,;$(transform);s/$$/$(EXEEXT)/'`
 	rm -f $(DESTDIR)$(bindir)/`echo "bzegrep" | sed 's,^.*/,,;$(transform);s/$$/$(EXEEXT)/'`
@@ -65,6 +68,9 @@ install-data-hook:
 	echo ".so man1/`echo "bzdiff" | sed 's,^.*/,,;$(transform)'`.1" >$(DESTDIR)$(mandir)/man1/`echo "bzcmp" | sed 's,^.*/,,;$(transform)'`.1
 
 uninstall-hook:
+if LINUX
+	$(MAKE) $(AM_MAKEFLAGS) uninstall-legacy-soname
+endif
 	rm -f $(DESTDIR)$(bindir)/`echo "bunzip2" | sed 's,^.*/,,;$(transform);s/$$/$(EXEEXT)/'`
 	rm -f $(DESTDIR)$(bindir)/`echo "bzcat" | sed 's,^.*/,,;$(transform);s/$$/$(EXEEXT)/'`
 	rm -f $(DESTDIR)$(bindir)/`echo "bzegrep" | sed 's,^.*/,,;$(transform)'`
@@ -148,12 +154,11 @@ CLEANFILES = sample1.roundtrip sample2.roundtrip sample3.roundtrip sample1.rb2 s
 # Keep all original ELF exports, including historical private symbols.
 # The compatibility alias is needed only for shared Linux builds.
 if LINUX
-install-exec-hook: install-legacy-soname
+.PHONY: install-legacy-soname uninstall-legacy-soname
 install-legacy-soname:
 	@if test -f "$(DESTDIR)$(libdir)/libbz2.so.1"; then \
 	  cd "$(DESTDIR)$(libdir)" && rm -f libbz2.so.1.0 && $(LN_S) libbz2.so.1 libbz2.so.1.0; \
 	fi
-uninstall-hook: uninstall-legacy-soname
 uninstall-legacy-soname:
 	rm -f "$(DESTDIR)$(libdir)/libbz2.so.1.0"
 endif
