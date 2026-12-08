@@ -9,6 +9,11 @@ AC_CANONICAL_HOST
 AC_SYS_LARGEFILE
 AC_PROG_LN_S
 LT_INIT
+AC_ARG_ENABLE([aocl],
+  [AS_HELP_STRING([--disable-aocl], [disable all AOCL-derived optimizations])],
+  [], [enable_aocl=yes])
+AS_CASE([$enable_aocl], [yes|no], [],
+  [AC_MSG_ERROR([--enable-aocl accepts only yes or no])])
 AM_CONDITIONAL([LINUX], [case "$host_os" in linux*) true;; *) false;; esac])
 AC_CONFIG_FILES([Makefile bzip2.pc])
 AC_OUTPUT

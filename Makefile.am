@@ -85,7 +85,7 @@ check-local: bzip2
 	@cat $(srcdir)/words3
 
 EXTRA_DIST = \
-	LICENSE CHANGES Makefile-libbz2_so README.COMPILATION.PROBLEMS autogen.sh \
+	LICENSE CHANGES AOCL-LICENSE.txt AOCL-NOTICE.txt Makefile-libbz2_so README.COMPILATION.PROBLEMS autogen.sh \
 	$(bin_SCRIPTS) \
 	$(man_MANS) \
 	README.autotools \
