@@ -416,7 +416,10 @@ typedef
       Int32    minLens[BZ_N_GROUPS];
 #ifdef BZ_OPT_FAST_HUFFMAN
       /* Zero means use the original canonical decoder. */
+#define BZ_HUFF_SECONDARY_CAPACITY 4096U
       UInt16   huffDirect[BZ_N_GROUPS][1 << 10];
+      /* Bounded per-group arena; only referenced spans are initialized. */
+      UInt16   huffSecondary[BZ_N_GROUPS][BZ_HUFF_SECONDARY_CAPACITY];
 #endif
 
       /* save area for scalars in the main decompress code */

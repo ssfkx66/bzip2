@@ -77,12 +77,22 @@ void makeMaps_d ( DState* s )
    original bit-reader and canonical long-code decoder. */
 #define BZ_HUFF_DIRECT_BITS 10
 #define BZ_HUFF_SYMBOL_MASK 511U
+/* AOCL-inspired second-level lookup, with per-prefix widths and a bounded
+   arena instead of unchecked per-block allocations. Codes >17 bits and
+   prefixes exceeding the arena budget use the canonical decoder. */
+#define BZ_HUFF_FAST_MAX 17
+#define BZ_HUFF_SECONDARY_FLAG 0x8000U
+#define BZ_HUFF_SECONDARY_OFFSET 0x0fffU
+#define BZ_HUFF_SECONDARY_WIDTH(e) (((e) >> 12) & 7U)
 
 static Bool buildHuffDirect(DState *s, Int32 group, Int32 alphaSize)
 {
    UInt32 count[21] = {0}, next[21], code = 0;
+   UInt32 codes[BZ_MAX_ALPHA_SIZE], used = 0;
+   Bool hasSecondary = False;
    Int32 i, len;
    UInt16 *table = s->huffDirect[group];
+   UInt16 *secondary = s->huffSecondary[group];
    memset(table, 0, sizeof(s->huffDirect[group]));
    for (i = 0; i < alphaSize; i++) {
       len = s->len[group][i];
@@ -94,13 +104,52 @@ static Bool buildHuffDirect(DState *s, Int32 group, Int32 alphaSize)
       if (code + count[len] > (1U << len)) return False;
       next[len] = code;
    }
+   /* Assign canonical codes and determine each secondary prefix width. */
    for (i = 0; i < alphaSize; i++) {
-      UInt32 start, end;
+      UInt32 start, end, width, prefix;
       len = s->len[group][i];
-      if (len > BZ_HUFF_DIRECT_BITS) continue;
-      start = next[len]++ << (BZ_HUFF_DIRECT_BITS - len);
+      codes[i] = next[len]++;
+      if (len > BZ_HUFF_FAST_MAX) continue;
+      if (len > BZ_HUFF_DIRECT_BITS) {
+         hasSecondary = True;
+         width = (UInt32)(len - BZ_HUFF_DIRECT_BITS);
+         prefix = codes[i] >> width;
+         if (width > BZ_HUFF_SECONDARY_WIDTH(table[prefix]))
+            table[prefix] = (UInt16)(BZ_HUFF_SECONDARY_FLAG | (width << 12));
+         continue;
+      }
+      start = codes[i] << (BZ_HUFF_DIRECT_BITS - len);
       end = start + (1U << (BZ_HUFF_DIRECT_BITS - len));
       while (start < end) table[start++] = (UInt16)((len << 9) | i);
+   }
+   if (!hasSecondary) return True;
+   /* Allocate bounded slices from the preallocated per-stream arena. */
+   for (i = 0; i < (1 << BZ_HUFF_DIRECT_BITS); i++) {
+      UInt32 width, span;
+      if (!(table[i] & BZ_HUFF_SECONDARY_FLAG)) continue;
+      width = BZ_HUFF_SECONDARY_WIDTH(table[i]);
+      span = 1U << width;
+      if (span > BZ_HUFF_SECONDARY_CAPACITY - used) {
+         table[i] = 0;
+         continue;
+      }
+      table[i] |= (UInt16)used;
+      memset(secondary + used, 0, span * sizeof(*secondary));
+      used += span;
+   }
+   if (used) for (i = 0; i < alphaSize; i++) {
+      UInt32 extra, prefix, descriptor, width, start, end;
+      len = s->len[group][i];
+      if (len <= BZ_HUFF_DIRECT_BITS || len > BZ_HUFF_FAST_MAX) continue;
+      extra = (UInt32)(len - BZ_HUFF_DIRECT_BITS);
+      prefix = codes[i] >> extra;
+      descriptor = table[prefix];
+      if (!(descriptor & BZ_HUFF_SECONDARY_FLAG)) continue;
+      width = BZ_HUFF_SECONDARY_WIDTH(descriptor);
+      start = (descriptor & BZ_HUFF_SECONDARY_OFFSET) +
+              ((codes[i] & ((1U << extra) - 1)) << (width - extra));
+      end = start + (1U << (width - extra));
+      while (start < end) secondary[start++] = (UInt16)((len << 9) | i);
    }
    return True;
 }
@@ -122,6 +171,17 @@ static inline Bool tryHuffDirect(DState *s, Int32 group, Int32 *symbol)
    }
    entry = s->huffDirect[group][(bits >> (live - BZ_HUFF_DIRECT_BITS)) &
                                   ((1U << BZ_HUFF_DIRECT_BITS) - 1)];
+   if (entry & BZ_HUFF_SECONDARY_FLAG) {
+      UInt32 width = BZ_HUFF_SECONDARY_WIDTH(entry);
+      Int32 need = BZ_HUFF_DIRECT_BITS + (Int32)width;
+      while (live < need) {
+         if (peek >= strm->avail_in) return False;
+         bits = (bits << 8) | (UChar)strm->next_in[peek++];
+         live += 8;
+      }
+      entry = s->huffSecondary[group][(entry & BZ_HUFF_SECONDARY_OFFSET) +
+                  ((bits >> (live - need)) & ((1U << width) - 1))];
+   }
    if (!entry) return False;
    len = entry >> 9;
    while (s->bsLive < (Int32)len) {
