@@ -10,6 +10,8 @@
 
    bzip2/libbzip2 version 1.0.8 of 13 July 2019
    Copyright (C) 1996-2019 Julian Seward <jseward@acm.org>
+   Modifications Copyright (C) 2024-2025, Advanced Micro Devices.
+   AOCL MTF adapted for standalone bzip2; see AOCL-LICENSE.txt and AOCL-NOTICE.txt.
 
    Please read the WARNING, DISCLAIMER and PATENTS sections in the 
    README file.
@@ -27,6 +29,10 @@
 */
 
 #include "bzlib_private.h"
+#ifdef BZ_OPT_LIBSAIS
+#include "libsais.h"
+#include <string.h>
+#endif
 
 
 /*---------------------------------------------------*/
@@ -116,6 +122,7 @@ void makeMaps_e ( EState* s )
 
 
 /*---------------------------------------------------*/
+#if !defined(BZ_OPT_LIBSAIS) || defined(BZ_OPT_LIBSAIS_FALLBACK)
 static
 void generateMTFValues ( EState* s )
 {
@@ -230,6 +237,8 @@ void generateMTFValues ( EState* s )
    s->nMTF = wr;
 }
 
+
+#endif
 
 /*---------------------------------------------------*/
 #define BZ_LESSER_ICOST  0
@@ -599,8 +608,184 @@ void sendMTFValues ( EState* s )
 
 
 /*---------------------------------------------------*/
+#ifdef BZ_OPT_LIBSAIS
+/* Prepare the packed cyclic LMS list and four-way buckets expected by AMD's
+   modified libsais. This initial port scans the completed RLE block instead
+   of duplicating the original streaming RLE state machine. */
+static Int32 sais_sort_block(EState *s, Bool indices)
+{
+   Int32 n = s->nblock, first_end, i, end, type, prev_type, count = 1;
+   Int32 buckets[4 * 256] = {0};
+   Int32 *sa = (Int32 *)s->ptr;
+   UChar *t = s->block;
+   if (n <= 0) return -1;
+   if (n == 1) { sa[0] = indices ? 0 : t[0]; return 0; }
+   first_end = 1;
+   while (first_end < n && t[first_end] == t[0]) first_end++;
+   if (first_end == n) {
+      for (i = 0; i < n; ++i) sa[i] = indices ? i : t[0];
+      return 0;
+   }
+   prev_type = t[n-1] > (t[n-1] == t[0] ? t[first_end] : t[0]);
+   sa[1] = -1;
+   for (i = 0; i < n; i = end) {
+      end = i + 1;
+      while (end < n && t[end] == t[i]) end++;
+      type = t[i] > (end < n ? t[end] : (t[i] == t[0] ? t[first_end] : t[0]));
+      buckets[BUCKETS_INDEX4(t[i], prev_type | (type << 1))]++;
+      buckets[BUCKETS_INDEX4(t[i], type | (type << 1))] += end-i-1;
+      if (prev_type && !type) {
+         if (i == 0) sa[1] = 0;
+         else sa[++count] = i;
+      }
+      prev_type = type;
+   }
+   sa[0] = count;
+   memcpy(sa + count + 1, buckets, sizeof(buckets));
+   t[-1] = t[n-1];
+   t[-2] = t[n-2];
+   return bz2_sais_circular(s->strm, t, sa, n, indices);
+}
+
+#if !defined(BZ_OPT_LIBSAIS_FALLBACK)
+/* Historical private export: provide sorted rotation indices, not BWT bytes,
+   using the same SA-IS core. Public bzlib.h does not expose EState. */
+void BZ2_blockSort(EState *s)
+{
+   Int32 result = sais_sort_block(s, True);
+   if (result < 0 || result >= s->nblock) {
+      s->sortError = result == -2 ? BZ_MEM_ERROR : BZ_CONFIG_ERROR;
+      s->origPtr = -1;
+   } else {
+      s->origPtr = result;
+   }
+}
+#endif
+
+static
+Bool AOCL_generateMTFValues_from_libsais_output ( EState* s )
+{
+   UChar   yy[256];
+   Int32   i, j;
+   Int32   zPend;
+   Int32   wr;
+   Int32   EOB;
+
+   /* Consume BWT bytes from SA and overlay the MTF stream only on consumed words. */
+   UInt32* ptr   = s->ptr;
+   UInt16* mtfv  = s->mtfv;
+
+   makeMaps_e ( s );
+   EOB = s->nInUse+1;
+
+   for (i = 0; i <= EOB; i++) s->mtfFreq[i] = 0;
+
+   wr = 0;
+   zPend = 0;
+   /*
+      Conversion of each character from bwt output to unique serial wise value using s->unseqToSeq[] is removed.
+      Each unique character is stored lexicographically in yy[] buffer.
+   */
+   j = 0;
+   for (i = 0; i < 256; i++)
+   {
+      if(s->inUse[i])
+      {
+         yy[j++] = (UChar) i;
+      }
+   }
+   
+
+   for (i = 0; i < s->nblock; i++) {
+      UChar ll_i;
+      AssertD ( wr <= i, "AOCL_generateMTFValues_from_libsais_output(1)" );
+      /*
+         Two changes w.r.t original function:
+         1.
+            Earlier (in original function)
+               accessing current character: block[ptr[i]-1]
+            After Change to libsais output
+               accessing current character: ptr[i]
+         2.
+            `mtfv` only needs where the current character is placed in yy[] buffer.
+            Hence intermediate Conversion of each character from bwt output to unique serial wise value
+            using s->unseqToSeq[] is removed.
+      */
+      UInt32 symbol;
+      memcpy(&symbol, ptr + i, sizeof(symbol));
+      if (symbol > 255 || !s->inUse[symbol]) return False;
+      ll_i = (UChar)symbol;
+
+      if (yy[0] == ll_i) { 
+         zPend++;
+      } else {
+
+         if (zPend > 0) {
+            zPend--;
+            while (True) {
+               if (zPend & 1) {
+                  mtfv[wr] = BZ_RUNB; wr++; 
+                  s->mtfFreq[BZ_RUNB]++; 
+               } else {
+                  mtfv[wr] = BZ_RUNA; wr++; 
+                  s->mtfFreq[BZ_RUNA]++; 
+               }
+               if (zPend < 2) break;
+               zPend = (zPend - 2) / 2;
+            };
+            zPend = 0;
+         }
+         {
+            register UChar  rtmp;
+            register UChar* ryy_j;
+            register UChar  rll_i;
+            rtmp  = yy[1];
+            yy[1] = yy[0];
+            ryy_j = &(yy[1]);
+            rll_i = ll_i;
+            while ( rll_i != rtmp ) {
+               register UChar rtmp2;
+               ryy_j++;
+               rtmp2  = rtmp;
+               rtmp   = *ryy_j;
+               *ryy_j = rtmp2;
+            };
+            yy[0] = rtmp;
+            j = ryy_j - &(yy[0]);
+            mtfv[wr] = j+1; wr++; s->mtfFreq[j+1]++;
+         }
+
+      }
+   }
+
+   if (zPend > 0) {
+      zPend--;
+      while (True) {
+         if (zPend & 1) {
+            mtfv[wr] = BZ_RUNB; wr++; 
+            s->mtfFreq[BZ_RUNB]++; 
+         } else {
+            mtfv[wr] = BZ_RUNA; wr++; 
+            s->mtfFreq[BZ_RUNA]++; 
+         }
+         if (zPend < 2) break;
+         zPend = (zPend - 2) / 2;
+      };
+      zPend = 0;
+   }
+
+   mtfv[wr] = EOB; wr++; s->mtfFreq[EOB]++;
+
+   s->nMTF = wr;
+   return True;
+}
+#endif /* BZ_OPT_LIBSAIS */
+
 void BZ2_compressBlock ( EState* s, Bool is_last_block )
 {
+#ifdef BZ_OPT_LIBSAIS
+   Bool used_sais = True;
+#endif
    if (s->nblock > 0) {
 
       BZ_FINALISE_CRC ( s->blockCRC );
@@ -613,10 +798,36 @@ void BZ2_compressBlock ( EState* s, Bool is_last_block )
                    "combined CRC = 0x%08x, size = %d\n",
                    s->blockNo, s->blockCRC, s->combinedCRC, s->nblock );
 
+#ifdef BZ_OPT_LIBSAIS
+      s->origPtr = sais_sort_block(s, False);
+      if (s->origPtr < 0 || s->origPtr >= s->nblock) {
+#ifdef BZ_OPT_LIBSAIS_FALLBACK
+         /* The byte input is const in libsais; its SA workspace is disposable.
+            Restore the original arr2 layout before traditional fallback. */
+         memmove(s->arr2, s->block, (size_t)s->nblock);
+         s->block = (UChar*)s->arr2;
+         used_sais = False;
+         BZ2_blockSort(s);
+#else
+         s->sortError = s->origPtr == -2 ? BZ_MEM_ERROR : BZ_CONFIG_ERROR;
+         return;
+#endif
+      }
+      if (used_sais) {
+         if (!AOCL_generateMTFValues_from_libsais_output(s)) {
+            s->sortError = BZ_CONFIG_ERROR;
+            return;
+         }
+      }
+#ifdef BZ_OPT_LIBSAIS_FALLBACK
+      else generateMTFValues(s);
+#endif
+#else
       BZ2_blockSort ( s );
+#endif
    }
 
-   s->zbits = (UChar*) (&((UChar*)s->arr2)[s->nblock]);
+   s->zbits = s->block + s->nblock;
 
    /*-- If this is the first block, create the stream header. --*/
    if (s->blockNo == 1) {
@@ -648,7 +859,9 @@ void BZ2_compressBlock ( EState* s, Bool is_last_block )
       bsW(s,1,0);
 
       bsW ( s, 24, s->origPtr );
+#ifndef BZ_OPT_LIBSAIS
       generateMTFValues ( s );
+#endif
       sendMTFValues ( s );
    }
 

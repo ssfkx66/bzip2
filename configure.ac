@@ -37,7 +37,7 @@ AS_IF([test "x$bz_bulk_copy" = xboth],
   [AC_DEFINE([BZ_OPT_BULK_COPY_FALLBACK], [1], [Include original output-copy fallback])])
 AC_MSG_NOTICE([bulk-copy implementation: $bz_bulk_copy])
 AC_ARG_WITH([bwt],
-  [AS_HELP_STRING([--with-bwt=bzip2|aocl],
+  [AS_HELP_STRING([--with-bwt=bzip2|aocl|libsais|both],
     [select BWT block sorter @<:@default=aocl@:>@])],
   [bz_bwt=$withval], [bz_bwt=])
 AC_ARG_ENABLE([fast-blocksort],
@@ -50,10 +50,10 @@ AS_IF([test "x$bz_bwt" != x && test "x$bz_bwt_legacy" != x &&
        test "x$bz_bwt" != "x$bz_bwt_legacy"],
   [AC_MSG_ERROR([conflicting BWT options])])
 AS_IF([test "x$bz_bwt" = x], [bz_bwt=${bz_bwt_legacy:-aocl}])
-AS_CASE([$bz_bwt], [bzip2|aocl], [],
-  [AC_MSG_ERROR([--with-bwt requires bzip2 or aocl])])
+AS_CASE([$bz_bwt], [bzip2|aocl|libsais|both], [],
+  [AC_MSG_ERROR([--with-bwt requires bzip2, aocl, libsais or both])])
 AS_IF([test "x$enable_aocl" = xno], [bz_bwt=bzip2])
-AS_IF([test "x$bz_bwt" = xaocl],
+AS_IF([test "x$bz_bwt" = xaocl || test "x$bz_bwt" = xboth],
   [AC_CACHE_CHECK([for little-endian integer byte swaps], [bz_cv_bswap],
     [AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <stdint.h>
 #if !defined(__BYTE_ORDER__) || !defined(__ORDER_LITTLE_ENDIAN__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
@@ -64,6 +64,12 @@ return __builtin_bswap64(x) == __builtin_bswap32(y);]])],
    AS_IF([test "x$bz_cv_bswap" = xyes],
      [AC_DEFINE([BZ_OPT_FAST_BLOCKSORT], [1], [Enable fast-blocksort optimization])],
      [AC_MSG_ERROR([AOCL blocksort requires little-endian byte swaps; use --with-bwt=bzip2])])])
+AS_IF([test "x$bz_bwt" = xlibsais || test "x$bz_bwt" = xboth],
+  [AC_DEFINE([BZ_OPT_LIBSAIS], [1], [Use AOCL circular SA-IS BWT])])
+AS_IF([test "x$bz_bwt" = xboth],
+  [AC_DEFINE([BZ_OPT_LIBSAIS_FALLBACK], [1], [Include traditional blocksort fallback])])
+AM_CONDITIONAL([LIBSAIS_BWT], [test "x$bz_bwt" = xlibsais || test "x$bz_bwt" = xboth])
+AM_CONDITIONAL([TRADITIONAL_BWT], [test "x$bz_bwt" != xlibsais])
 AC_MSG_NOTICE([BWT implementation: $bz_bwt])
 AM_CONDITIONAL([LINUX], [case "$host_os" in linux*) true;; *) false;; esac])
 AC_CONFIG_FILES([Makefile bzip2.pc])

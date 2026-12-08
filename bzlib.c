@@ -32,6 +32,9 @@
 */
 
 #include "bzlib_private.h"
+#ifdef BZ_OPT_LIBSAIS
+#include "libsais.h"
+#endif
 #ifdef BZ_OPT_BULK_COPY
 #include <string.h>
 #endif
@@ -123,6 +126,9 @@ static
 void prepare_new_block ( EState* s )
 {
    Int32 i;
+#ifdef BZ_OPT_LIBSAIS
+   s->block = (UChar*)s->arr2 + 2;
+#endif
    s->nblock = 0;
    s->numZ = 0;
    s->state_out_pos = 0;
@@ -180,11 +186,23 @@ int BZ_API(BZ2_bzCompressInit)
    s->ftab = NULL;
 
    n       = 100000 * blockSize100k;
+#ifdef BZ_OPT_LIBSAIS
+   s->arr1 = BZALLOC( (n+BZ_LIBSAIS_FS) * sizeof(UInt32) );
+   s->arr2 = BZALLOC( (n+BZ_N_OVERSHOOT) * sizeof(UInt32) + 2 );
+   s->sortError = BZ_OK;
+#else
    s->arr1 = BZALLOC( n                  * sizeof(UInt32) );
    s->arr2 = BZALLOC( (n+BZ_N_OVERSHOOT) * sizeof(UInt32) );
+#endif
+#if !defined(BZ_OPT_LIBSAIS) || defined(BZ_OPT_LIBSAIS_FALLBACK)
    s->ftab = BZALLOC( 65537              * sizeof(UInt32) );
+#endif
 
-   if (s->arr1 == NULL || s->arr2 == NULL || s->ftab == NULL) {
+   if (s->arr1 == NULL || s->arr2 == NULL
+#if !defined(BZ_OPT_LIBSAIS) || defined(BZ_OPT_LIBSAIS_FALLBACK)
+       || s->ftab == NULL
+#endif
+   ) {
       if (s->arr1 != NULL) BZFREE(s->arr1);
       if (s->arr2 != NULL) BZFREE(s->arr2);
       if (s->ftab != NULL) BZFREE(s->ftab);
@@ -430,11 +448,17 @@ Bool handle_compress ( bz_stream* strm )
          if (s->mode != BZ_M_RUNNING && s->avail_in_expect == 0) {
             flush_RL ( s );
             BZ2_compressBlock ( s, (Bool)(s->mode == BZ_M_FINISHING) );
+#ifdef BZ_OPT_LIBSAIS
+            if (s->sortError != BZ_OK) break;
+#endif
             s->state = BZ_S_OUTPUT;
          }
          else
          if (s->nblock >= s->nblockMAX) {
             BZ2_compressBlock ( s, False );
+#ifdef BZ_OPT_LIBSAIS
+            if (s->sortError != BZ_OK) break;
+#endif
             s->state = BZ_S_OUTPUT;
          }
          else
@@ -458,6 +482,9 @@ int BZ_API(BZ2_bzCompress) ( bz_stream *strm, int action )
    s = strm->state;
    if (s == NULL) return BZ_PARAM_ERROR;
    if (s->strm != strm) return BZ_PARAM_ERROR;
+#ifdef BZ_OPT_LIBSAIS
+   if (s->sortError != BZ_OK) return s->sortError;
+#endif
 
    preswitch:
    switch (s->mode) {
@@ -468,6 +495,9 @@ int BZ_API(BZ2_bzCompress) ( bz_stream *strm, int action )
       case BZ_M_RUNNING:
          if (action == BZ_RUN) {
             progress = handle_compress ( strm );
+#ifdef BZ_OPT_LIBSAIS
+            if (s->sortError != BZ_OK) return s->sortError;
+#endif
             return progress ? BZ_RUN_OK : BZ_PARAM_ERROR;
          } 
          else
@@ -490,6 +520,9 @@ int BZ_API(BZ2_bzCompress) ( bz_stream *strm, int action )
          if (s->avail_in_expect != s->strm->avail_in) 
             return BZ_SEQUENCE_ERROR;
          progress = handle_compress ( strm );
+#ifdef BZ_OPT_LIBSAIS
+         if (s->sortError != BZ_OK) return s->sortError;
+#endif
          if (s->avail_in_expect > 0 || !isempty_RL(s) ||
              s->state_out_pos < s->numZ) return BZ_FLUSH_OK;
          s->mode = BZ_M_RUNNING;
@@ -500,6 +533,9 @@ int BZ_API(BZ2_bzCompress) ( bz_stream *strm, int action )
          if (s->avail_in_expect != s->strm->avail_in) 
             return BZ_SEQUENCE_ERROR;
          progress = handle_compress ( strm );
+#ifdef BZ_OPT_LIBSAIS
+         if (s->sortError != BZ_OK) return s->sortError;
+#endif
          if (!progress) return BZ_SEQUENCE_ERROR;
          if (s->avail_in_expect > 0 || !isempty_RL(s) ||
              s->state_out_pos < s->numZ) return BZ_FINISH_OK;

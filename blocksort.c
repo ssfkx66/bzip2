@@ -1055,6 +1055,13 @@ void mainSort ( UInt32* ptr,
 */
 void BZ2_blockSort ( EState* s )
 {
+#ifdef BZ_OPT_LIBSAIS_FALLBACK
+   /* Historical private entry point may be called on a prefixed block. */
+   if (s->block != (UChar*)s->arr2) {
+      memmove(s->arr2, s->block, (size_t)s->nblock);
+      s->block = (UChar*)s->arr2;
+   }
+#endif
    UInt32* ptr    = s->ptr; 
    UChar*  block  = s->block;
    UInt32* ftab   = s->ftab;

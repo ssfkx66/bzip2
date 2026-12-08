@@ -262,6 +262,9 @@ typedef
       /* second dimension: only 3 needed; 4 makes index calculations faster */
       UInt32   len_pack[BZ_MAX_ALPHA_SIZE][4];
 
+#ifdef BZ_OPT_LIBSAIS
+      Int32 sortError; /* Sticky failure: only CompressEnd is valid after it. */
+#endif
    }
    EState;
 

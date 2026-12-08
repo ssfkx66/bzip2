@@ -1,13 +1,19 @@
 lib_LTLIBRARIES = libbz2.la
 AM_CPPFLAGS = -D_FILE_OFFSET_BITS=64
 libbz2_la_SOURCES = \
-	blocksort.c \
 	huffman.c \
 	crctable.c \
 	randtable.c \
 	compress.c \
 	decompress.c \
 	bzlib.c
+
+if TRADITIONAL_BWT
+libbz2_la_SOURCES += blocksort.c
+endif
+if LIBSAIS_BWT
+libbz2_la_SOURCES += libsais.c libsais.h
+endif
 
 libbz2_la_LDFLAGS = \
 	-version-info 1:8:0 \
@@ -76,16 +82,25 @@ check-local: bzip2
 	./bzip2 -d  <$(srcdir)/sample1.bz2 >sample1.tst
 	./bzip2 -d  <$(srcdir)/sample2.bz2 >sample2.tst
 	./bzip2 -ds <$(srcdir)/sample3.bz2 >sample3.tst
+if LIBSAIS_BWT
+	./bzip2 -d <sample1.rb2 >sample1.roundtrip
+	./bzip2 -ds <sample2.rb2 >sample2.roundtrip
+	./bzip2 -d <sample3.rb2 >sample3.roundtrip
+	cmp sample1.roundtrip $(srcdir)/sample1.ref
+	cmp sample2.roundtrip $(srcdir)/sample2.ref
+	cmp sample3.roundtrip $(srcdir)/sample3.ref
+else
 	cmp $(srcdir)/sample1.bz2 sample1.rb2
 	cmp $(srcdir)/sample2.bz2 sample2.rb2
 	cmp $(srcdir)/sample3.bz2 sample3.rb2
+endif
 	cmp sample1.tst $(srcdir)/sample1.ref
 	cmp sample2.tst $(srcdir)/sample2.ref
 	cmp sample3.tst $(srcdir)/sample3.ref
 	@cat $(srcdir)/words3
 
 EXTRA_DIST = \
-	LICENSE CHANGES AOCL-LICENSE.txt AOCL-NOTICE.txt Makefile-libbz2_so README.COMPILATION.PROBLEMS autogen.sh \
+	LIBSAIS-LICENSE.txt LICENSE CHANGES AOCL-LICENSE.txt AOCL-NOTICE.txt Makefile-libbz2_so README.COMPILATION.PROBLEMS autogen.sh \
 	$(bin_SCRIPTS) \
 	$(man_MANS) \
 	README.autotools \
@@ -123,7 +138,7 @@ EXTRA_DIST = \
 	words3 \
 	xmlproc.sh
 
-CLEANFILES = sample1.rb2 sample2.rb2 sample3.rb2 sample1.tst sample2.tst sample3.tst
+CLEANFILES = sample1.roundtrip sample2.roundtrip sample3.roundtrip sample1.rb2 sample2.rb2 sample3.rb2 sample1.tst sample2.tst sample3.tst
 
 # Keep all original ELF exports, including historical private symbols.
 # The compatibility alias is needed only for shared Linux builds.
