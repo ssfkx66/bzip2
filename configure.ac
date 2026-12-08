@@ -103,6 +103,16 @@ AS_IF([test "x$enable_aocl" = xno], [enable_fast_ibwt=no])
 AS_IF([test "x$enable_fast_ibwt" = xyes],
   [AC_DEFINE([BZ_OPT_FAST_IBWT], [1], [Enable two-step inverse BWT])])
 AC_MSG_NOTICE([fast inverse BWT: $enable_fast_ibwt])
+AC_ARG_ENABLE([fast-rle],
+  [AS_HELP_STRING([--disable-fast-rle],
+    [disable batched FAST RLE output @<:@default=enabled@:>@])],
+  [], [enable_fast_rle=yes])
+AS_CASE([$enable_fast_rle], [yes|no], [],
+  [AC_MSG_ERROR([--enable-fast-rle accepts only yes or no])])
+AS_IF([test "x$enable_aocl" = xno], [enable_fast_rle=no])
+AS_IF([test "x$enable_fast_rle" = xyes],
+  [AC_DEFINE([BZ_OPT_FAST_RLE], [1], [Enable batched FAST RLE output])])
+AC_MSG_NOTICE([fast RLE output: $enable_fast_rle])
 AM_CONDITIONAL([LINUX], [case "$host_os" in linux*) true;; *) false;; esac])
 AC_CONFIG_FILES([Makefile bzip2.pc])
 AC_OUTPUT

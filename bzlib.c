@@ -35,7 +35,7 @@
 #ifdef BZ_OPT_LIBSAIS
 #include "libsais.h"
 #endif
-#ifdef BZ_OPT_BULK_COPY
+#if defined(BZ_OPT_BULK_COPY) || defined(BZ_OPT_FAST_RLE)
 #include <string.h>
 #endif
 
@@ -713,6 +713,43 @@ static Bool unRLE_nonrandom_FAST(DState *s)
 
       while (True) {
 
+#ifdef BZ_OPT_FAST_RLE
+         /* Batch the output of a pending run, but retain the exact CRC
+            recurrence and the original single-byte fast path. */
+         if (c_state_out_len > 1) {
+            UInt32 count = (UInt32)c_state_out_len;
+            UInt32 left;
+            if (count > cs_avail_out) count = cs_avail_out;
+            if (count == 0) goto return_notr;
+            memset(cs_next_out, c_state_out_ch, count);
+            left = count;
+            while (left >= 4) {
+               BZ_UPDATE_CRC(c_calculatedBlockCRC, c_state_out_ch);
+               BZ_UPDATE_CRC(c_calculatedBlockCRC, c_state_out_ch);
+               BZ_UPDATE_CRC(c_calculatedBlockCRC, c_state_out_ch);
+               BZ_UPDATE_CRC(c_calculatedBlockCRC, c_state_out_ch);
+               left -= 4;
+            }
+            while (left != 0) {
+               BZ_UPDATE_CRC(c_calculatedBlockCRC, c_state_out_ch);
+               left--;
+            }
+            cs_next_out += count;
+            cs_avail_out -= count;
+            c_state_out_len -= (Int32)count;
+            if (c_state_out_len != 0) goto return_notr;
+         } else if (c_state_out_len == 1) {
+            s_state_out_len_eq_one:
+            if (cs_avail_out == 0) {
+               c_state_out_len = 1;
+               goto return_notr;
+            }
+            *( (UChar*)(cs_next_out) ) = c_state_out_ch;
+            BZ_UPDATE_CRC(c_calculatedBlockCRC, c_state_out_ch);
+            cs_next_out++;
+            cs_avail_out--;
+         }
+#else
          /* try to finish existing run */
          if (c_state_out_len > 0) {
             while (True) {
@@ -735,6 +772,7 @@ static Bool unRLE_nonrandom_FAST(DState *s)
                cs_avail_out--;
             }
          }   
+#endif
          /* Only caused by corrupt data stream? */
          if (c_nblock_used > s_save_nblockPP)
             return True;
