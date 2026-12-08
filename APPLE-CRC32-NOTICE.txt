@@ -1,0 +1,6 @@
+Apple bzip2 source: https://github.com/apple-oss-distributions/bzip2
+Commit 431bf04043f1ff03fd2eeb5cb6fb7ccfceb12520, bzip2/x86_64/crc32vec.s
+and bzip2/bzlib.c (deferred CRC design).
+Modified for Linux ELF and stage009b; original bzip2 license retained in LICENSE.
+The supplied Apple archive identifies bzip2 LICENSE; its assembly has no separate
+license header. No additional license grant is inferred.

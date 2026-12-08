@@ -8,6 +8,10 @@ libbz2_la_SOURCES = \
 	decompress.c \
 	bzlib.c
 
+if APPLE_CRC32
+libbz2_la_SOURCES += crc32vec-x86_64.S
+endif
+
 if TRADITIONAL_BWT
 libbz2_la_SOURCES += blocksort.c
 endif
@@ -100,6 +104,7 @@ endif
 	@cat $(srcdir)/words3
 
 EXTRA_DIST = \
+	APPLE-CRC32-NOTICE.txt \
 	LIBSAIS-LICENSE.txt LICENSE CHANGES AOCL-LICENSE.txt AOCL-NOTICE.txt Makefile-libbz2_so README.COMPILATION.PROBLEMS autogen.sh \
 	$(bin_SCRIPTS) \
 	$(man_MANS) \

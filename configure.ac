@@ -123,6 +123,31 @@ AS_IF([test "x$enable_aocl" = xno], [enable_batch_input=no])
 AS_IF([test "x$enable_batch_input" = xyes],
   [AC_DEFINE([BZ_OPT_BATCH_INPUT], [1], [Enable batched input accounting])])
 AC_MSG_NOTICE([batch input accounting: $enable_batch_input])
+dnl Apple CRC folding is independent of the AOCL master switch.
+AC_ARG_ENABLE([apple-crc32],
+  [AS_HELP_STRING([--enable-apple-crc32@<:@=auto|yes|no@:>@],
+    [batch decompression CRC with x86-64 PCLMUL/SSSE3 dispatch @<:@default=auto@:>@])],
+  [], [enable_apple_crc32=auto])
+AS_CASE([$enable_apple_crc32], [auto|yes|no], [],
+  [AC_MSG_ERROR([--enable-apple-crc32 accepts auto, yes or no])])
+bz_apple_crc32=no
+AS_IF([test "x$enable_apple_crc32" != xno], [
+  AS_CASE([$host_cpu:$host_os], [x86_64:linux*], [
+    AC_CACHE_CHECK([for x86-64 CPU feature builtins], [bz_cv_crc_cpu], [
+      AC_LINK_IFELSE([AC_LANG_PROGRAM([[#if !defined(__x86_64__) || !defined(__ELF__) || !defined(__LP64__)
+#error requires x86-64 ELF LP64
+#endif]], [[return !(__builtin_cpu_supports("pclmul") &&
+                           __builtin_cpu_supports("ssse3"));]])],
+        [bz_cv_crc_cpu=yes], [bz_cv_crc_cpu=no])])
+    AS_IF([test "x$bz_cv_crc_cpu" = xyes], [bz_apple_crc32=yes])])
+])
+AS_IF([test "x$enable_apple_crc32" = xyes && test "x$bz_apple_crc32" != xyes],
+  [AC_MSG_ERROR([Apple CRC32 requires x86-64 Linux ELF LP64 and CPU feature builtins])])
+AS_IF([test "x$bz_apple_crc32" = xyes],
+  [AC_DEFINE([BZ_OPT_APPLE_CRC32], [1], [Batch output CRC with Apple vector folding])])
+AM_CONDITIONAL([APPLE_CRC32], [test "x$bz_apple_crc32" = xyes])
+AM_PROG_AS
+AC_MSG_NOTICE([Apple CRC32: $bz_apple_crc32])
 AM_CONDITIONAL([LINUX], [case "$host_os" in linux*) true;; *) false;; esac])
 AC_CONFIG_FILES([Makefile bzip2.pc])
 AC_OUTPUT

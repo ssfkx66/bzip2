@@ -694,6 +694,33 @@ int BZ_API(BZ2_bzDecompressInit)
 /* Return  True iff data corruption is discovered.
    Returns False if there is no problem.
 */
+/* Apple-inspired deferred CRC: output routines retain all state and
+   accounting logic. Only the CRC recurrence is moved to their caller. */
+#ifdef BZ_OPT_APPLE_CRC32
+extern UInt32 bz_apple_crc32_vec(UInt32 crc, const unsigned char *buf,
+                               size_t len) __attribute__((visibility("hidden")));
+#define BZ_OUTPUT_CRC(crc, ch) ((void)0)
+static void bz_update_output_crc(DState *s, const unsigned char *p,
+                                 unsigned int len)
+{
+   UInt32 crc = s->calculatedBlockCRC;
+   if (len >= 16 && __builtin_cpu_supports("pclmul") &&
+       __builtin_cpu_supports("ssse3")) {
+      unsigned int vec_len = len & ~15U;
+      crc = bz_apple_crc32_vec(crc, p, (size_t)vec_len);
+      p += vec_len;
+      len -= vec_len;
+   }
+   while (len != 0) {
+      BZ_UPDATE_CRC(crc, *p++);
+      len--;
+   }
+   s->calculatedBlockCRC = crc;
+}
+#else
+#define BZ_OUTPUT_CRC(crc, ch) BZ_UPDATE_CRC(crc, ch)
+#endif
+
 #ifdef BZ_OPT_FAST_IBWT
 /* Fetch the next byte using two-step links. The parity of nblock_used
    and tPos are already saved by the original RLE output state machine.
@@ -725,7 +752,9 @@ static Bool unRLE_nonrandom_FAST(DState *s)
    UChar k1;
 
       /* restore */
+#ifndef BZ_OPT_APPLE_CRC32
       UInt32        c_calculatedBlockCRC = s->calculatedBlockCRC;
+#endif
       UChar         c_state_out_ch       = s->state_out_ch;
       Int32         c_state_out_len      = s->state_out_len;
       Int32         c_nblock_used        = s->nblock_used;
@@ -755,22 +784,26 @@ static Bool unRLE_nonrandom_FAST(DState *s)
          if (c_state_out_len >= BZ_FAST_RLE_MIN_RUN &&
              cs_avail_out >= BZ_FAST_RLE_MIN_RUN) {
             UInt32 count = (UInt32)c_state_out_len;
+#ifndef BZ_OPT_APPLE_CRC32
             UInt32 left;
+#endif
             if (count > cs_avail_out) count = cs_avail_out;
             if (count == 0) goto return_notr;
             memset(cs_next_out, c_state_out_ch, count);
+#ifndef BZ_OPT_APPLE_CRC32
             left = count;
             while (left >= 4) {
-               BZ_UPDATE_CRC(c_calculatedBlockCRC, c_state_out_ch);
-               BZ_UPDATE_CRC(c_calculatedBlockCRC, c_state_out_ch);
-               BZ_UPDATE_CRC(c_calculatedBlockCRC, c_state_out_ch);
-               BZ_UPDATE_CRC(c_calculatedBlockCRC, c_state_out_ch);
+               BZ_OUTPUT_CRC(c_calculatedBlockCRC, c_state_out_ch);
+               BZ_OUTPUT_CRC(c_calculatedBlockCRC, c_state_out_ch);
+               BZ_OUTPUT_CRC(c_calculatedBlockCRC, c_state_out_ch);
+               BZ_OUTPUT_CRC(c_calculatedBlockCRC, c_state_out_ch);
                left -= 4;
             }
             while (left != 0) {
-               BZ_UPDATE_CRC(c_calculatedBlockCRC, c_state_out_ch);
+               BZ_OUTPUT_CRC(c_calculatedBlockCRC, c_state_out_ch);
                left--;
             }
+#endif
             cs_next_out += count;
             cs_avail_out -= count;
             c_state_out_len -= (Int32)count;
@@ -783,7 +816,7 @@ static Bool unRLE_nonrandom_FAST(DState *s)
                if (cs_avail_out == 0) goto return_notr;
                if (c_state_out_len == 1) break;
                *( (UChar*)(cs_next_out) ) = c_state_out_ch;
-               BZ_UPDATE_CRC ( c_calculatedBlockCRC, c_state_out_ch );
+               BZ_OUTPUT_CRC ( c_calculatedBlockCRC, c_state_out_ch );
                c_state_out_len--;
                cs_next_out++;
                cs_avail_out--;
@@ -794,7 +827,7 @@ static Bool unRLE_nonrandom_FAST(DState *s)
                   c_state_out_len = 1; goto return_notr;
                };
                *( (UChar*)(cs_next_out) ) = c_state_out_ch;
-               BZ_UPDATE_CRC ( c_calculatedBlockCRC, c_state_out_ch );
+               BZ_OUTPUT_CRC ( c_calculatedBlockCRC, c_state_out_ch );
                cs_next_out++;
                cs_avail_out--;
             }
@@ -837,7 +870,9 @@ static Bool unRLE_nonrandom_FAST(DState *s)
          s->strm->total_out_hi32++;
 
       /* save */
+#ifndef BZ_OPT_APPLE_CRC32
       s->calculatedBlockCRC = c_calculatedBlockCRC;
+#endif
       s->state_out_ch       = c_state_out_ch;
       s->state_out_len      = c_state_out_len;
       s->nblock_used        = c_nblock_used;
@@ -867,7 +902,7 @@ Bool unRLE_obuf_to_output_FAST ( DState* s )
             if (s->strm->avail_out == 0) return False;
             if (s->state_out_len == 0) break;
             *( (UChar*)(s->strm->next_out) ) = s->state_out_ch;
-            BZ_UPDATE_CRC ( s->calculatedBlockCRC, s->state_out_ch );
+            BZ_OUTPUT_CRC ( s->calculatedBlockCRC, s->state_out_ch );
             s->state_out_len--;
             s->strm->next_out++;
             s->strm->avail_out--;
@@ -953,7 +988,7 @@ Bool unRLE_obuf_to_output_SMALL ( DState* s )
             if (s->strm->avail_out == 0) return False;
             if (s->state_out_len == 0) break;
             *( (UChar*)(s->strm->next_out) ) = s->state_out_ch;
-            BZ_UPDATE_CRC ( s->calculatedBlockCRC, s->state_out_ch );
+            BZ_OUTPUT_CRC ( s->calculatedBlockCRC, s->state_out_ch );
             s->state_out_len--;
             s->strm->next_out++;
             s->strm->avail_out--;
@@ -1002,7 +1037,7 @@ Bool unRLE_obuf_to_output_SMALL ( DState* s )
             if (s->strm->avail_out == 0) return False;
             if (s->state_out_len == 0) break;
             *( (UChar*)(s->strm->next_out) ) = s->state_out_ch;
-            BZ_UPDATE_CRC ( s->calculatedBlockCRC, s->state_out_ch );
+            BZ_OUTPUT_CRC ( s->calculatedBlockCRC, s->state_out_ch );
             s->state_out_len--;
             s->strm->next_out++;
             s->strm->avail_out--;
@@ -1042,6 +1077,8 @@ Bool unRLE_obuf_to_output_SMALL ( DState* s )
 }
 
 
+#undef BZ_OUTPUT_CRC
+
 /*---------------------------------------------------*/
 int BZ_API(BZ2_bzDecompress) ( bz_stream *strm )
 {
@@ -1055,10 +1092,20 @@ int BZ_API(BZ2_bzDecompress) ( bz_stream *strm )
    while (True) {
       if (s->state == BZ_X_IDLE) return BZ_SEQUENCE_ERROR;
       if (s->state == BZ_X_OUTPUT) {
+#ifdef BZ_OPT_APPLE_CRC32
+         const unsigned char *crc_start = (const unsigned char *)strm->next_out;
+         unsigned int crc_avail = strm->avail_out;
+#endif
          if (s->smallDecompress)
             corrupt = unRLE_obuf_to_output_SMALL ( s ); else
             corrupt = unRLE_obuf_to_output_FAST  ( s );
          if (corrupt) return BZ_DATA_ERROR;
+#ifdef BZ_OPT_APPLE_CRC32
+         /* Count only committed bytes; no pointer subtraction on NULL and
+            no signed length truncation. CRC must precede block finalisation. */
+         if (crc_avail != strm->avail_out)
+            bz_update_output_crc(s, crc_start, crc_avail - strm->avail_out);
+#endif
          if (s->nblock_used == s->save_nblock+1 && s->state_out_len == 0) {
             BZ_FINALISE_CRC ( s->calculatedBlockCRC );
             if (s->verbosity >= 3) 
