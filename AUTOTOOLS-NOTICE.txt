@@ -1,0 +1,45 @@
+Autotools Build Infrastructure
+==============================
+
+Original patch author:
+    Stanislav Brabec, SUSE
+
+Upstream commit:
+    70ec984159c8263fdd4aac7c4670977aff0fe5b3
+
+Commit title:
+    Add an autotools framework and pkg-config data
+
+Committer:
+    Federico Mena Quintero
+
+Upstream commit reference:
+https://github.com/libarchive/bzip2/commit/70ec984159c8263fdd4aac7c4670977aff0fe5b3
+
+Distribution source used by this project:
+    OpenMandriva Association
+    https://github.com/OpenMandrivaAssociation/bzip2
+
+Distribution patch:
+    bzip2-1.0.6.2-autoconfiscated.patch
+
+The original Autotools infrastructure has been
+adapted and extended for this modified distribution
+of bzip2 1.0.8.
+
+The original project-level licensing terms and
+all applicable third-party notices remain in effect.
+
+GNU Autotools auxiliary files retain their respective
+licenses and applicable exceptions.
+
+The slibtool macros retain their original copyright
+and permission notices, including those of
+SysDeer Technologies, LLC.
+
+Original project-specific contributions are covered
+by AI-GENERATED-NOTICE.txt.
+
+This notice documents the origin of the build
+infrastructure and does not impose additional
+licensing conditions.

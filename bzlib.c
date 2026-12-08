@@ -1,3 +1,9 @@
+/*
+ * Modified source for this distribution of bzip2 1.0.8.
+ * See THIRD-PARTY-NOTICES.txt and AI-GENERATED-NOTICE.txt.
+ * All applicable upstream license conditions remain in effect.
+ */
+
 
 /*-------------------------------------------------------------*/
 /*--- Library top-level functions.                          ---*/

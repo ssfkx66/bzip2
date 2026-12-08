@@ -157,3 +157,29 @@ uninstall-hook: uninstall-legacy-soname
 uninstall-legacy-soname:
 	rm -f "$(DESTDIR)$(libdir)/libbz2.so.1.0"
 endif
+
+# Licensing and project acknowledgements.
+# Original third-party notices are retained.
+licensedir = $(datadir)/licenses/bzip2
+
+dist_license_DATA = \
+        LICENSE \
+        AUTHORS \
+        AI-GENERATED-NOTICE.txt \
+        THIRD-PARTY-NOTICES.txt \
+        AOCL-LICENSE.txt \
+        AOCL-NOTICE.txt \
+        AMD-LIBSAIS-NOTICE.txt \
+        LIBSAIS-LICENSE.txt \
+        APPLE-CRC32-NOTICE.txt \
+        AUTOTOOLS-NOTICE.txt
+
+licensetextdir = $(licensedir)/LICENSES
+
+dist_licensetext_DATA = \
+        LICENSES/bzip2-1.0.6.txt \
+        LICENSES/Apache-2.0.txt \
+        LICENSES/BSD-3-Clause.txt \
+        LICENSES/CC0-1.0.txt \
+        LICENSES/0BSD.txt \
+        LICENSES/WTFNMFPL.txt

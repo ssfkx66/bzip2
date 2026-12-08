@@ -1,3 +1,9 @@
+/*
+ * Modified source for this distribution of bzip2 1.0.8.
+ * See THIRD-PARTY-NOTICES.txt and AI-GENERATED-NOTICE.txt.
+ * All applicable upstream license conditions remain in effect.
+ */
+
 /*--
 
 This file is a part of libsais, a library for linear time suffix array,
@@ -18,6 +24,8 @@ longest common prefix array and burrows wheeler transform construction.
    limitations under the License.
 
 Please see the file LICENSE for full copyright information.
+In this distribution, the applicable libsais license is also
+provided in LIBSAIS-LICENSE.txt and LICENSES/Apache-2.0.txt.
 
 --*/
 

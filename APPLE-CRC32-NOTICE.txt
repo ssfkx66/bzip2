@@ -1,6 +1,48 @@
-Apple bzip2 source: https://github.com/apple-oss-distributions/bzip2
-Commit 431bf04043f1ff03fd2eeb5cb6fb7ccfceb12520, bzip2/x86_64/crc32vec.s
-and bzip2/bzlib.c (deferred CRC design).
-Modified for Linux ELF and stage009b; original bzip2 license retained in LICENSE.
-The supplied Apple archive identifies bzip2 LICENSE; its assembly has no separate
-license header. No additional license grant is inferred.
+Apple CRC32 Optimization
+========================
+
+Source repository:
+https://github.com/apple-oss-distributions/bzip2
+
+Source commit:
+431bf04043f1ff03fd2eeb5cb6fb7ccfceb12520
+
+Original files:
+    bzip2/x86_64/crc32vec.s
+    bzip2/bzlib.c
+
+The vectorized CRC32 implementation and deferred CRC
+design are derived from Apple's open-source distribution
+of bzip2 1.0.8.
+
+The upstream source distribution provides the bzip2
+license. The original assembly file does not specify
+a separate license.
+
+The applicable upstream license is identified, on the
+basis of the package-level licensing information, as:
+
+    bzip2-1.0.6
+
+The original license is retained in LICENSE and
+LICENSES/bzip2-1.0.6.txt.
+
+Project-specific modifications include:
+
+    - Adaptation from Mach-O to Linux ELF.
+    - GNU-compatible assembly integration.
+    - Runtime CPU feature detection.
+    - Integration with optimized decompression paths.
+    - Scalar fallback and remainder handling.
+
+The project-specific modifications were generated
+by OpenAI ChatGPT.
+
+Original project-specific contributions are covered
+by the licensing declaration in AI-GENERATED-NOTICE.txt.
+
+The original third-party licensing conditions remain
+in effect.
+
+This is a modified version and is not an official
+Apple distribution of bzip2.

@@ -1,3 +1,9 @@
+/*
+ * Modified source for this distribution of bzip2 1.0.8.
+ * See THIRD-PARTY-NOTICES.txt and AI-GENERATED-NOTICE.txt.
+ * All applicable upstream license conditions remain in effect.
+ */
+
 /* Derived from Apple bzip2 x86_64/crc32vec.s, commit
  * 431bf04043f1ff03fd2eeb5cb6fb7ccfceb12520. ELF/Linux adaptation.
  * See APPLE-CRC32-NOTICE.txt and LICENSE.
