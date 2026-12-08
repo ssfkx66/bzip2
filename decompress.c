@@ -565,6 +565,10 @@ Int32 BZ2_decompress ( DState* s )
       for (i = 0; i <= 255; i++) s->unzftab[i] = 0;
 
       /*-- MTF init --*/
+#ifdef BZ_OPT_FAST_HUFFMAN
+      /* Store actual byte values, not indices into seqToUnseq. */
+      memcpy(s->mtfa, s->seqToUnseq, (size_t)s->nInUse);
+#else
       {
          Int32 ii, jj, kk;
          kk = MTFA_SIZE-1;
@@ -576,6 +580,7 @@ Int32 BZ2_decompress ( DState* s )
             s->mtfbase[ii] = kk + 1;
          }
       }
+#endif
       /*-- end MTF init --*/
 
       nblock = 0;
@@ -605,7 +610,11 @@ Int32 BZ2_decompress ( DState* s )
                while (nextSym == BZ_RUNA || nextSym == BZ_RUNB);
 
             es++;
+#ifdef BZ_OPT_FAST_HUFFMAN
+            uc = s->mtfa[0];
+#else
             uc = s->seqToUnseq[ s->mtfa[s->mtfbase[0]] ];
+#endif
             s->unzftab[uc] += es;
 
             if (s->smallDecompress)
@@ -630,6 +639,15 @@ Int32 BZ2_decompress ( DState* s )
             if (nblock >= nblockMAX) RETURN(BZ_DATA_ERROR);
 
             /*-- uc = MTF ( nextSym-1 ) --*/
+#ifdef BZ_OPT_FAST_HUFFMAN
+            {
+               UInt32 nn = (UInt32)(nextSym - 1);
+               if (nn >= (UInt32)s->nInUse) RETURN(BZ_DATA_ERROR);
+               uc = s->mtfa[nn];
+               memmove(s->mtfa + 1, s->mtfa, nn);
+               s->mtfa[0] = uc;
+            }
+#else
             {
                Int32 ii, jj, kk, pp, lno, off;
                UInt32 nn;
@@ -681,12 +699,16 @@ Int32 BZ2_decompress ( DState* s )
                   }
                }
             }
+#endif
             /*-- end uc = MTF ( nextSym-1 ) --*/
 
-            s->unzftab[s->seqToUnseq[uc]]++;
+#ifndef BZ_OPT_FAST_HUFFMAN
+            uc = s->seqToUnseq[uc];
+#endif
+            s->unzftab[uc]++;
             if (s->smallDecompress)
-               s->ll16[nblock] = (UInt16)(s->seqToUnseq[uc]); else
-               s->tt[nblock]   = (UInt32)(s->seqToUnseq[uc]);
+               s->ll16[nblock] = (UInt16)uc; else
+               s->tt[nblock]   = (UInt32)uc;
             nblock++;
 
             GET_MTF_VAL(BZ_X_MTF_5, BZ_X_MTF_6, nextSym);

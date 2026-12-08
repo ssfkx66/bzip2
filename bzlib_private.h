@@ -412,8 +412,12 @@ typedef
       UChar    seqToUnseq[256];
 
       /* for decoding the MTF values */
+#ifdef BZ_OPT_FAST_HUFFMAN
+      UChar    mtfa[256];
+#else
       UChar    mtfa   [MTFA_SIZE];
       Int32    mtfbase[256 / MTFL_SIZE];
+#endif
       UChar    selector   [BZ_MAX_SELECTORS];
       UChar    selectorMtf[BZ_MAX_SELECTORS];
       UChar    len  [BZ_N_GROUPS][BZ_MAX_ALPHA_SIZE];
