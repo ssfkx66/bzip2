@@ -7,3 +7,19 @@
 *.exe
 bzip2
 bzip2recover
+
+# Local build artifacts
+/build/
+/build-*/
+/autom4te.cache/
+.libs/
+.deps/
+*.o
+*.lo
+*.la
+*.so
+*.so.*
+*.profraw
+*.profdata
+/config.log
+/config.status
