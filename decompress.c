@@ -70,6 +70,86 @@ void makeMaps_d ( DState* s )
 #define GET_BIT(lll,uuu)                          \
    GET_BITS(lll,uuu,1)
 
+#ifdef BZ_OPT_FAST_HUFFMAN
+/* The direct-table idea follows AOCL-Compression 6.0.0,
+   Copyright (C) 2023-2026 Advanced Micro Devices. See AOCL-LICENSE.txt
+   and AOCL-NOTICE.txt. This standalone implementation retains the
+   original bit-reader and canonical long-code decoder. */
+#define BZ_HUFF_DIRECT_BITS 10
+#define BZ_HUFF_SYMBOL_MASK 511U
+
+static Bool buildHuffDirect(DState *s, Int32 group, Int32 alphaSize)
+{
+   UInt32 count[21] = {0}, next[21], code = 0;
+   Int32 i, len;
+   UInt16 *table = s->huffDirect[group];
+   memset(table, 0, sizeof(s->huffDirect[group]));
+   for (i = 0; i < alphaSize; i++) {
+      len = s->len[group][i];
+      if (len < 1 || len > 20) return False;
+      count[len]++;
+   }
+   for (len = 1; len <= 20; len++) {
+      code = (code + count[len - 1]) << 1;
+      if (code + count[len] > (1U << len)) return False;
+      next[len] = code;
+   }
+   for (i = 0; i < alphaSize; i++) {
+      UInt32 start, end;
+      len = s->len[group][i];
+      if (len > BZ_HUFF_DIRECT_BITS) continue;
+      start = next[len]++ << (BZ_HUFF_DIRECT_BITS - len);
+      end = start + (1U << (BZ_HUFF_DIRECT_BITS - len));
+      while (start < end) table[start++] = (UInt16)((len << 9) | i);
+   }
+   return True;
+}
+
+/* Look ahead without committing input. On a table miss, leave the original
+   coroutine's input position, bit buffer and counters entirely unchanged.
+   On a hit, commit only the bytes needed by this symbol, not the lookahead.
+   This preserves unused-input semantics at the end of a stream. */
+static inline Bool tryHuffDirect(DState *s, Int32 group, Int32 *symbol)
+{
+   bz_stream *strm = s->strm;
+   UInt32 bits = s->bsBuff, entry, len, old;
+   Int32 live = s->bsLive;
+   UInt32 peek = 0, consume = 0;
+   while (live < BZ_HUFF_DIRECT_BITS) {
+      if (peek >= strm->avail_in) return False;
+      bits = (bits << 8) | (UChar)strm->next_in[peek++];
+      live += 8;
+   }
+   entry = s->huffDirect[group][(bits >> (live - BZ_HUFF_DIRECT_BITS)) &
+                                  ((1U << BZ_HUFF_DIRECT_BITS) - 1)];
+   if (!entry) return False;
+   len = entry >> 9;
+   while (s->bsLive < (Int32)len) {
+      s->bsBuff = (s->bsBuff << 8) | (UChar)strm->next_in[consume++];
+      s->bsLive += 8;
+   }
+   s->bsLive -= (Int32)len;
+   if (consume) {
+      strm->next_in += consume;
+      strm->avail_in -= consume;
+      old = strm->total_in_lo32;
+      strm->total_in_lo32 += consume;
+      if (strm->total_in_lo32 < old) strm->total_in_hi32++;
+   }
+   *symbol = (Int32)(entry & BZ_HUFF_SYMBOL_MASK);
+   return True;
+}
+#define BZ_HUFF_TRY(lval) if (!tryHuffDirect(s, gSel, &(lval)))
+#define BZ_HUFF_INDEX_LIMIT alphaSize
+#define BZ_HUFF_VALIDATE(lval) \
+   if ((lval) < 0 || (lval) >= alphaSize || s->len[gSel][lval] != zn) \
+      RETURN(BZ_DATA_ERROR)
+#else
+#define BZ_HUFF_TRY(lval)
+#define BZ_HUFF_VALIDATE(lval)
+#define BZ_HUFF_INDEX_LIMIT BZ_MAX_ALPHA_SIZE
+#endif
+
 /*---------------------------------------------------*/
 #define GET_MTF_VAL(label1,label2,lval)           \
 {                                                 \
@@ -85,6 +165,7 @@ void makeMaps_d ( DState* s )
       gBase = &(s->base[gSel][0]);                \
    }                                              \
    groupPos--;                                    \
+   BZ_HUFF_TRY(lval) {                            \
    zn = gMinlen;                                  \
    GET_BITS(label1, zvec, zn);                    \
    while (1) {                                    \
@@ -96,9 +177,11 @@ void makeMaps_d ( DState* s )
       zvec = (zvec << 1) | zj;                    \
    };                                             \
    if (zvec - gBase[zn] < 0                       \
-       || zvec - gBase[zn] >= BZ_MAX_ALPHA_SIZE)  \
+       || zvec - gBase[zn] >= BZ_HUFF_INDEX_LIMIT)  \
       RETURN(BZ_DATA_ERROR);                      \
    lval = gPerm[zvec - gBase[zn]];                \
+   BZ_HUFF_VALIDATE(lval);                        \
+   }                                              \
 }
 
 
@@ -342,6 +425,9 @@ Int32 BZ2_decompress ( DState* s )
             if (s->len[t][i] > maxLen) maxLen = s->len[t][i];
             if (s->len[t][i] < minLen) minLen = s->len[t][i];
          }
+#ifdef BZ_OPT_FAST_HUFFMAN
+         if (!buildHuffDirect(s, t, alphaSize)) RETURN(BZ_DATA_ERROR);
+#endif
          BZ2_hbCreateDecodeTables ( 
             &(s->limit[t][0]), 
             &(s->base[t][0]), 

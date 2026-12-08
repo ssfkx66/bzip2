@@ -83,6 +83,16 @@ AS_IF([test "x$bz_bwt" = xlibsais || test "x$bz_bwt" = xboth],
   [AS_IF([test "x$bz_huff_iters" != x4],
     [AC_MSG_ERROR([non-default Huffman iterations require libsais or both])])])
 AC_MSG_NOTICE([Huffman iterations for libsais: $bz_huff_iters; traditional: 4])
+AC_ARG_ENABLE([huffman-decoder],
+  [AS_HELP_STRING([--disable-huffman-decoder],
+    [disable fast Huffman decoding @<:@default=enabled@:>@])],
+  [], [enable_huffman_decoder=yes])
+AS_CASE([$enable_huffman_decoder], [yes|no], [],
+  [AC_MSG_ERROR([--enable-huffman-decoder accepts only yes or no])])
+AS_IF([test "x$enable_aocl" = xno], [enable_huffman_decoder=no])
+AS_IF([test "x$enable_huffman_decoder" = xyes],
+  [AC_DEFINE([BZ_OPT_FAST_HUFFMAN], [1], [Enable direct Huffman lookup])])
+AC_MSG_NOTICE([fast Huffman decoder: $enable_huffman_decoder])
 AM_CONDITIONAL([LINUX], [case "$host_os" in linux*) true;; *) false;; esac])
 AC_CONFIG_FILES([Makefile bzip2.pc])
 AC_OUTPUT

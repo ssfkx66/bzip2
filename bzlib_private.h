@@ -414,6 +414,10 @@ typedef
       Int32    base   [BZ_N_GROUPS][BZ_MAX_ALPHA_SIZE];
       Int32    perm   [BZ_N_GROUPS][BZ_MAX_ALPHA_SIZE];
       Int32    minLens[BZ_N_GROUPS];
+#ifdef BZ_OPT_FAST_HUFFMAN
+      /* Zero means use the original canonical decoder. */
+      UInt16   huffDirect[BZ_N_GROUPS][1 << 10];
+#endif
 
       /* save area for scalars in the main decompress code */
       Int32    save_i;
