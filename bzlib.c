@@ -358,6 +358,35 @@ void flush_RL ( EState* s )
 static
 Bool copy_input_until_stop ( EState* s )
 {
+#ifdef BZ_OPT_BATCH_INPUT
+   /* Commit only the bytes actually consumed.  The RLE/LMS state is
+      updated by the same macro as in the original input loop. */
+   bz_stream* strm = s->strm;
+   const UChar* src = (const UChar*)strm->next_in;
+   UInt32 limit = strm->avail_in;
+   UInt32 used = 0;
+   UInt32 old_lo;
+   Bool running = (s->mode == BZ_M_RUNNING);
+
+   if (!running && limit > s->avail_in_expect)
+      limit = s->avail_in_expect;
+
+   while (used < limit && s->nblock < s->nblockMAX) {
+      ADD_CHAR_TO_BLOCK ( s, (UInt32)src[used] );
+      used++;
+   }
+
+   /* Do not perform pointer arithmetic on NULL for empty input. */
+   if (used == 0) return False;
+
+   strm->next_in += used;
+   strm->avail_in -= used;
+   if (!running) s->avail_in_expect -= used;
+   old_lo = strm->total_in_lo32;
+   strm->total_in_lo32 += used;
+   if (strm->total_in_lo32 < old_lo) strm->total_in_hi32++;
+   return True;
+#else
    Bool progress_in = False;
 
    if (s->mode == BZ_M_RUNNING) {
@@ -396,6 +425,7 @@ Bool copy_input_until_stop ( EState* s )
       }
    }
    return progress_in;
+#endif
 }
 
 

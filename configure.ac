@@ -113,6 +113,16 @@ AS_IF([test "x$enable_aocl" = xno], [enable_fast_rle=no])
 AS_IF([test "x$enable_fast_rle" = xyes],
   [AC_DEFINE([BZ_OPT_FAST_RLE], [1], [Enable batched FAST RLE output])])
 AC_MSG_NOTICE([fast RLE output: $enable_fast_rle])
+AC_ARG_ENABLE([batch-input],
+  [AS_HELP_STRING([--disable-batch-input],
+    [disable batched compression input accounting @<:@default=enabled@:>@])],
+  [], [enable_batch_input=yes])
+AS_CASE([$enable_batch_input], [yes|no], [],
+  [AC_MSG_ERROR([--enable-batch-input accepts only yes or no])])
+AS_IF([test "x$enable_aocl" = xno], [enable_batch_input=no])
+AS_IF([test "x$enable_batch_input" = xyes],
+  [AC_DEFINE([BZ_OPT_BATCH_INPUT], [1], [Enable batched input accounting])])
+AC_MSG_NOTICE([batch input accounting: $enable_batch_input])
 AM_CONDITIONAL([LINUX], [case "$host_os" in linux*) true;; *) false;; esac])
 AC_CONFIG_FILES([Makefile bzip2.pc])
 AC_OUTPUT
