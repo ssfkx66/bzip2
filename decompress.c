@@ -680,31 +680,13 @@ Int32 BZ2_decompress ( DState* s )
             else
 #ifdef BZ_OPT_FAST_HUFFMAN
             {
-               /* Full groups only; never write past the decoded run. */
-               while (es >= 16) {
-                  s->tt[nblock + 0] = (UInt32)uc;
-                  s->tt[nblock + 1] = (UInt32)uc;
-                  s->tt[nblock + 2] = (UInt32)uc;
-                  s->tt[nblock + 3] = (UInt32)uc;
-                  s->tt[nblock + 4] = (UInt32)uc;
-                  s->tt[nblock + 5] = (UInt32)uc;
-                  s->tt[nblock + 6] = (UInt32)uc;
-                  s->tt[nblock + 7] = (UInt32)uc;
-                  s->tt[nblock + 8] = (UInt32)uc;
-                  s->tt[nblock + 9] = (UInt32)uc;
-                  s->tt[nblock + 10] = (UInt32)uc;
-                  s->tt[nblock + 11] = (UInt32)uc;
-                  s->tt[nblock + 12] = (UInt32)uc;
-                  s->tt[nblock + 13] = (UInt32)uc;
-                  s->tt[nblock + 14] = (UInt32)uc;
-                  s->tt[nblock + 15] = (UInt32)uc;
-                  nblock += 16;
-                  es -= 16;
-               }
-               while (es > 0) {
-                  s->tt[nblock++] = (UInt32)uc;
-                  es--;
-               }
+               Int32 i;
+               /* The complete run was bounds-checked above.  Let the
+                  compiler vectorize the contiguous stores if profitable. */
+               for (i = 0; i < es; i++)
+                  s->tt[nblock + i] = (UInt32)uc;
+               nblock += es;
+               es = 0;
             }
 #else
                while (es > 0) {
